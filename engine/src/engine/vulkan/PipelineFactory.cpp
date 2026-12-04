@@ -239,7 +239,6 @@ public:
 
             VkPipelineDepthStencilStateCreateInfo depthStencil{};
             if (config.enableDepthTest) {
-                VkPipelineDepthStencilStateCreateInfo depthStencil{};
                 depthStencil.sType =
                     VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
                 depthStencil.depthTestEnable = VK_TRUE; // Enable depth testing
