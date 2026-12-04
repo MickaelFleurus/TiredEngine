@@ -14,6 +14,7 @@
 #include "engine/component/TransformComponent.h"
 #include "engine/component/UiComponents.h"
 #include "engine/core/EntityManager.h"
+#include "engine/core/SpriteAnimation.h"
 #include "engine/font/FontHandler.h"
 #include "engine/renderer/SpriteManager.h"
 
@@ -89,6 +90,89 @@ bool EditSprite(Component::SSprite& sprite,
     return changed;
 }
 
+bool PickId(const char* label, CStringId& value,
+            const std::vector<std::string>& options) {
+    std::string name = value.GetName();
+    if (!PickString(label, name, options)) {
+        return false;
+    }
+    value = CStringId{name};
+    return true;
+}
+
+std::vector<std::string> GetClipNames(const Core::CAnimationLibrary& library,
+                                      CStringId animation) {
+    std::vector<std::string> names;
+    if (const auto* found = library.Find(animation)) {
+        for (const auto& [clip, data] : found->clips) {
+            names.push_back(clip.GetName());
+        }
+    }
+    std::ranges::sort(names);
+    return names;
+}
+
+bool EditAnimator(Component::SSpriteAnimator& animator,
+                  const Core::CAnimationLibrary& library,
+                  const std::vector<std::string>& animations) {
+    bool changed = false;
+    if (PickId("Animation", animator.animation, animations)) {
+        const auto clips = GetClipNames(library, animator.animation);
+        animator.clip = clips.empty() ? CStringId{} : CStringId{clips.front()};
+        animator.time = 0.0f;
+        animator.frame = 0;
+        animator.finished = false;
+        changed = true;
+    }
+    if (PickId("Clip", animator.clip,
+               GetClipNames(library, animator.animation))) {
+        animator.time = 0.0f;
+        animator.frame = 0;
+        animator.finished = false;
+        changed = true;
+    }
+    changed |= ImGui::DragFloat("Speed", &animator.speed, 0.01f, -10.0f, 10.0f);
+
+    const auto* clip = library.FindClip(animator.animation, animator.clip);
+    if (!clip) {
+        ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f),
+                           "Unknown animation or clip");
+        return changed;
+    }
+    if (ImGui::Button(animator.playing ? "Pause" : "Play")) {
+        if (!animator.playing && animator.finished) {
+            animator.time = 0.0f;
+            animator.frame = 0;
+            animator.finished = false;
+        }
+        animator.playing = !animator.playing;
+        changed = true;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Restart")) {
+        animator.time = 0.0f;
+        animator.frame = 0;
+        animator.finished = false;
+        animator.playing = true;
+        changed = true;
+    }
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s, %.1f fps", clip->loop ? "loop" : "once",
+                        clip->frameDuration > 0.0f ? 1.0f / clip->frameDuration
+                                                   : 0.0f);
+
+    int frame = static_cast<int>(animator.frame);
+    if (ImGui::SliderInt("Frame", &frame, 0,
+                         static_cast<int>(clip->frames.size()) - 1)) {
+        animator.frame = static_cast<std::size_t>(frame);
+        animator.time = clip->frameDuration * static_cast<float>(frame);
+        animator.playing = false;
+        animator.finished = false;
+        changed = true;
+    }
+    return changed;
+}
+
 } // namespace
 
 namespace Debug {
@@ -108,6 +192,12 @@ std::vector<std::string> CEntityPanel::GetSpriteNames() const {
     for (const auto& sprite : mSprites.GetLoadedSprites()) {
         names.push_back(sprite.atlasName + "/" + sprite.spriteName);
     }
+    std::ranges::sort(names);
+    return names;
+}
+
+std::vector<std::string> CEntityPanel::GetAnimationNames() const {
+    auto names = mSprites.GetAnimations().GetNames();
     std::ranges::sort(names);
     return names;
 }
@@ -264,6 +354,13 @@ void CEntityPanel::DrawInspector(Core::SEntity entity) {
                                       [&sprites](Component::SSprite& sprite) {
                                           return EditSprite(sprite, sprites);
                                       });
+    const auto& library = mSprites.GetAnimations();
+    const auto animations = GetAnimationNames();
+    EditComponent<Component::SSpriteAnimator>(
+        mComponents, entity, "Animator", true,
+        [&](Component::SSpriteAnimator& animator) {
+            return EditAnimator(animator, library, animations);
+        });
 
     ImGui::Separator();
     DrawAddComponent(entity, fonts, sprites);
@@ -274,7 +371,8 @@ void CEntityPanel::DrawAddComponent(Core::SEntity entity,
                                     const std::vector<std::string>& sprites) {
     auto& texts = mComponents.GetPool<Component::SText>();
     auto& spritePool = mComponents.GetPool<Component::SSprite>();
-    if (texts.Has(entity) && spritePool.Has(entity)) {
+    auto& animators = mComponents.GetPool<Component::SSpriteAnimator>();
+    if (texts.Has(entity) && spritePool.Has(entity) && animators.Has(entity)) {
         return;
     }
     if (ImGui::Button("Add component")) {
@@ -287,6 +385,21 @@ void CEntityPanel::DrawAddComponent(Core::SEntity entity,
                 sprite.spriteName = sprites.front();
             }
             sprite.maintainAspectRatio = true;
+        }
+        if (!animators.Has(entity) && ImGui::MenuItem("Animator")) {
+            const auto animations = GetAnimationNames();
+            auto& animator = animators.Create(entity);
+            if (!animations.empty()) {
+                animator.animation = CStringId{animations.front()};
+                const auto clips =
+                    GetClipNames(mSprites.GetAnimations(), animator.animation);
+                if (!clips.empty()) {
+                    animator.clip = CStringId{clips.front()};
+                }
+            }
+            if (!spritePool.Has(entity)) {
+                spritePool.Create(entity).maintainAspectRatio = true;
+            }
         }
         if (!texts.Has(entity) && ImGui::MenuItem("Text")) {
             auto& text = texts.Create(entity);

@@ -51,6 +51,7 @@ private:
                           const std::vector<std::string>& sprites);
     std::vector<std::string> GetSpriteNames() const;
     std::vector<std::string> GetFontNames() const;
+    std::vector<std::string> GetAnimationNames() const;
 
     std::optional<Core::SEntity> GetParent(Core::SEntity entity);
     bool IsSelfOrDescendant(Core::SEntity candidate, Core::SEntity ancestor);
