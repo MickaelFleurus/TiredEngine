@@ -12,8 +12,8 @@
 namespace {
 
 constexpr auto kScreenQuadDataSize = sizeof(Core::SScreenQuadInstance);
-constexpr int kScreenQuadBufferDefaultSize =
-    Vulkan::kMaxSprites * kScreenQuadDataSize;
+constexpr auto kScreenQuadBufferDefaultSize =
+    Vulkan::kMaxUiQuads * kScreenQuadDataSize;
 
 constexpr auto kWorldQuadDataSize = sizeof(Core::SWorldQuadInstance);
 constexpr int kWorldQuadBufferDefaultSize =
