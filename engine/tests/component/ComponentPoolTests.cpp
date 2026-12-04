@@ -56,3 +56,25 @@ TEST(EntityManagerTests, DestroyedEntityHasNoName) {
 }
 
 } // namespace
+
+namespace {
+
+TEST(ComponentPoolTests, UpdateListenersOutliveTheRegistrationCall) {
+    Component::CPool<int> pool;
+    const Core::SEntity entity{0, 0};
+    pool.Create(entity);
+
+    CToken token;
+    int notifications = 0;
+    pool.RegisterUpdateListener(
+        [&notifications](Core::SEntity) { ++notifications; }, token);
+    // Overwrite the stack where the temporary std::function lived.
+    volatile char scratch[512] = {};
+    (void)scratch;
+
+    pool.Update(entity, [](int& value) { value = 3; });
+    EXPECT_EQ(notifications, 1);
+    EXPECT_EQ(pool.Get(entity), 3);
+}
+
+} // namespace

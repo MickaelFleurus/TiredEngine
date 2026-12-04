@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <list>
 #include <vector>
 
 #include "engine/core/Entity.h"
@@ -87,7 +88,11 @@ public:
 
     void RegisterUpdateListener(std::function<void(Core::SEntity)> fn,
                                 CToken& token) {
-        mToNotify.Add(fn, token);
+        // The guarded container only keeps a reference, so the function must
+        // live in the pool (std::list keeps element addresses stable). `fn`
+        // itself is destroyed when this call returns.
+        mListeners.push_back(std::move(fn));
+        mToNotify.Add(mListeners.back(), token);
     }
 
 private:
@@ -96,6 +101,7 @@ private:
     std::vector<T> mData;
     std::vector<Core::SEntity> mDataToEntity;
     std::vector<uint32_t> mEntityToDataId;
+    std::list<std::function<void(Core::SEntity)>> mListeners;
     CGuardedContainer<std::function<void(Core::SEntity)>> mToNotify;
 };
 } // namespace Component
