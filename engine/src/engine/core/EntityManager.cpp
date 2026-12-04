@@ -1,5 +1,7 @@
 #include "engine/core/EntityManager.h"
 
+#include <format>
+
 #include "engine/component/ComponentManager2.h"
 #include "engine/component/TransformComponent.h"
 #include "engine/core/Entity.h"
@@ -11,6 +13,12 @@ CEntityManager::CEntityManager(Component::CManager& componentManager)
 }
 
 SEntity CEntityManager::Create(CStringId name) {
+#ifdef EDITOR_MODE
+    const std::string base = name.GetName();
+    for (int suffix = 2; mEntityNames.contains(name); ++suffix) {
+        name = CStringId{std::format("{} ({})", base, suffix)};
+    }
+#endif
     uint32_t index;
     if (!mFreeIndices.empty()) {
         index = mFreeIndices.back();
@@ -20,7 +28,7 @@ SEntity CEntityManager::Create(CStringId name) {
         mEntityGeneration.push_back(0);
         mNames.emplace_back();
     }
-    mEntityNames[name] = index;
+    mEntityNames.try_emplace(name, index);
     mNames[index] = name;
     SEntity entity{index, mEntityGeneration[index]};
 
@@ -65,7 +73,10 @@ void CEntityManager::Destroy(SEntity e) {
         return;
     }
     mComponentManager.DestroyComponents(e);
-    mEntityNames.erase(mNames[e.id]);
+    if (const auto it = mEntityNames.find(mNames[e.id]);
+        it != mEntityNames.end() && it->second == e.id) {
+        mEntityNames.erase(it);
+    }
     mNames[e.id] = CStringId{};
     mEntityGeneration[e.id]++;
     mFreeIndices.push_back(e.id);

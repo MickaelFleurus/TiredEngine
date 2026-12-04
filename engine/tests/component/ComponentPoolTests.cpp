@@ -95,3 +95,22 @@ TEST(EntityManagerTests, ClearDestroysEntitiesAndTheirComponents) {
 }
 
 } // namespace
+
+namespace {
+
+TEST(EntityManagerTests, DuplicateNamesDoNotStealTheFirstEntity) {
+    Component::CManager components;
+    Core::CEntityManager entities(components);
+    const auto first = entities.Create(CStringId{"Brick"});
+    const auto second = entities.Create(CStringId{"Brick"});
+
+    EXPECT_EQ(entities.GetEntity(CStringId{"Brick"}), first);
+#ifdef EDITOR_MODE
+    EXPECT_EQ(entities.GetName(second).GetName(), "Brick (2)");
+    EXPECT_EQ(entities.GetEntity(CStringId{"Brick (2)"}), second);
+#endif
+    entities.Destroy(second);
+    EXPECT_EQ(entities.GetEntity(CStringId{"Brick"}), first);
+}
+
+} // namespace
