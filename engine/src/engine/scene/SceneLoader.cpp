@@ -134,6 +134,7 @@ bool CSceneLoader::SaveCurrentScene() const {
             components["SpriteRenderer"] = {
                 {"path", value.spriteName},
                 {"size", {value.size.x, value.size.y}},
+                {"anchor", {value.anchor.x, value.anchor.y}},
                 {"maintainAspectRatio", value.maintainAspectRatio},
                 {"color",
                  {value.color.r, value.color.g, value.color.b, value.color.a}}};
