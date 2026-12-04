@@ -27,9 +27,12 @@ public:
     bool AppendData(const std::vector<T>& data) {
         const auto alignment = mContext.physicalDeviceProperties.limits
                                    .minStorageBufferOffsetAlignment;
-        const auto alignedItemSize =
-            (sizeof(T) + alignment - 1) / alignment * alignment;
-        const auto totalSize = alignedItemSize * data.size();
+        // Elements are tightly packed: shaders read them as a plain array.
+        // Only the block size is rounded up, so the next block starts
+        // aligned.
+        const auto alignedItemSize = sizeof(T);
+        const auto totalSize =
+            (sizeof(T) * data.size() + alignment - 1) / alignment * alignment;
 
         const auto optRange = mBuffer.GetMemoryBlocks().Allocate(totalSize);
         if (!optRange.has_value()) {
@@ -54,9 +57,12 @@ public:
                     const Utils::SBufferRange& range) {
         const auto alignment = mContext.physicalDeviceProperties.limits
                                    .minStorageBufferOffsetAlignment;
-        const auto alignedItemSize =
-            (sizeof(T) + alignment - 1) / alignment * alignment;
-        const auto totalSize = alignedItemSize * data.size();
+        // Elements are tightly packed: shaders read them as a plain array.
+        // Only the block size is rounded up, so the next block starts
+        // aligned.
+        const auto alignedItemSize = sizeof(T);
+        const auto totalSize =
+            (sizeof(T) * data.size() + alignment - 1) / alignment * alignment;
         if (totalSize > range.size) {
             LOG_FATAL("UpdateData: data does not fit in supplied range!");
             return false;
