@@ -41,8 +41,8 @@ CEngineLoop::CEngineLoop(System::CSystem& system, Vulkan::SContext& context,
 #ifdef EDITOR_MODE
     mDebugUi = std::make_unique<Debug::CDebugUi>(context, swapchain);
     mDebugUi->AddPanel<Debug::CStatsPanel>(mEntityManager, mComponentManager);
-    mDebugUi->AddPanel<Debug::CEntityPanel>(mEntityManager,
-                                            mComponentManager);
+    mDebugUi->AddPanel<Debug::CEntityPanel>(
+        mEntityManager, mComponentManager, mSpriteManager, mFontHandler);
 #endif
 }
 

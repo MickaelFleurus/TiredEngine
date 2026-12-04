@@ -10,12 +10,14 @@
 #include "engine/component/TransformComponent.h"
 #include "engine/component/UiComponents.h"
 #include "engine/core/EntityManager.h"
+#include "engine/font/FontHandler.h"
+#include "engine/renderer/SpriteManager.h"
 
 namespace {
 
 template <typename T, typename EditFn>
 void EditComponent(Component::CManager& components, Core::SEntity entity,
-                   const char* label, EditFn&& edit) {
+                   const char* label, bool removable, EditFn&& edit) {
     auto& pool = components.GetPool<T>();
     if (!pool.Has(entity) ||
         !ImGui::CollapsingHeader(label, ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -24,10 +26,28 @@ void EditComponent(Component::CManager& components, Core::SEntity entity,
     T copy = pool.Get(entity);
     ImGui::PushID(label);
     const bool changed = edit(copy);
+    const bool remove = removable && ImGui::SmallButton("Remove");
     ImGui::PopID();
-    if (changed) {
+    if (remove) {
+        pool.Remove(entity);
+    } else if (changed) {
         pool.Update(entity, [&copy](T& value) { value = copy; });
     }
+}
+
+bool PickString(const char* label, std::string& value,
+                const std::vector<std::string>& options) {
+    bool changed = false;
+    if (ImGui::BeginCombo(label, value.c_str())) {
+        for (const auto& option : options) {
+            if (ImGui::Selectable(option.c_str(), option == value)) {
+                value = option;
+                changed = true;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    return changed;
 }
 
 bool EditTransform(Component::SLocalTransform& transform) {
@@ -41,19 +61,20 @@ bool EditTransform(Component::SLocalTransform& transform) {
     return changed;
 }
 
-bool EditText(Component::SText& text) {
+bool EditText(Component::SText& text, const std::vector<std::string>& fonts) {
     ImGui::TextUnformatted("Content");
     bool changed = ImGui::InputTextMultiline("##Content", &text.content,
                                              ImVec2(-FLT_MIN, 60.0f));
-    changed |= ImGui::InputText("Font", &text.fontName);
+    changed |= PickString("Font", text.fontName, fonts);
     changed |= ImGui::DragFloat("Size", &text.fontSize, 0.5f, 1.0f, 512.0f);
     changed |= ImGui::ColorEdit4("Color", &text.color.x);
     changed |= ImGui::Checkbox("Animated", &text.isAnimated);
     return changed;
 }
 
-bool EditSprite(Component::SSprite& sprite) {
-    bool changed = ImGui::InputText("Sprite", &sprite.spriteName);
+bool EditSprite(Component::SSprite& sprite,
+                const std::vector<std::string>& sprites) {
+    bool changed = PickString("Sprite", sprite.spriteName, sprites);
     changed |= ImGui::DragFloat2("Size", &sprite.size.x, 1.0f, 0.0f, 8192.0f);
     changed |= ImGui::DragFloat2("Anchor", &sprite.anchor.x, 0.01f);
     changed |= ImGui::ColorEdit4("Color", &sprite.color.x);
@@ -67,8 +88,30 @@ bool EditSprite(Component::SSprite& sprite) {
 namespace Debug {
 
 CEntityPanel::CEntityPanel(Core::CEntityManager& entities,
-                           Component::CManager& components)
-    : mEntities(entities), mComponents(components) {
+                           Component::CManager& components,
+                           const Renderer::CSpriteManager& sprites,
+                           Font::CFontHandler& fonts)
+    : mEntities(entities)
+    , mComponents(components)
+    , mSprites(sprites)
+    , mFonts(fonts) {
+}
+
+std::vector<std::string> CEntityPanel::GetSpriteNames() const {
+    std::vector<std::string> names;
+    for (const auto& sprite : mSprites.GetLoadedSprites()) {
+        names.push_back(sprite.atlasName + "/" + sprite.spriteName);
+    }
+    std::ranges::sort(names);
+    return names;
+}
+
+std::vector<std::string> CEntityPanel::GetFontNames() const {
+    std::vector<std::string> names;
+    for (std::size_t id = 0; const auto police = mFonts.GetPolice(id); ++id) {
+        names.push_back(police->get().GetName());
+    }
+    return names;
 }
 
 void CEntityPanel::Draw() {
@@ -135,11 +178,52 @@ void CEntityPanel::DrawInspector(Core::SEntity entity) {
                                               : parent.GetName().c_str());
     }
 
+    const auto fonts = GetFontNames();
+    const auto sprites = GetSpriteNames();
     EditComponent<Component::SLocalTransform>(mComponents, entity, "Transform",
-                                              EditTransform);
-    EditComponent<Component::SText>(mComponents, entity, "Text", EditText);
-    EditComponent<Component::SSprite>(mComponents, entity, "Sprite",
-                                      EditSprite);
+                                              false, EditTransform);
+    EditComponent<Component::SText>(
+        mComponents, entity, "Text", true,
+        [&fonts](Component::SText& text) { return EditText(text, fonts); });
+    EditComponent<Component::SSprite>(
+        mComponents, entity, "Sprite", true,
+        [&sprites](Component::SSprite& sprite) {
+            return EditSprite(sprite, sprites);
+        });
+
+    ImGui::Separator();
+    DrawAddComponent(entity, fonts, sprites);
+}
+
+void CEntityPanel::DrawAddComponent(Core::SEntity entity,
+                                    const std::vector<std::string>& fonts,
+                                    const std::vector<std::string>& sprites) {
+    auto& texts = mComponents.GetPool<Component::SText>();
+    auto& spritePool = mComponents.GetPool<Component::SSprite>();
+    if (texts.Has(entity) && spritePool.Has(entity)) {
+        return;
+    }
+    if (ImGui::Button("Add component")) {
+        ImGui::OpenPopup("Add component");
+    }
+    if (ImGui::BeginPopup("Add component")) {
+        if (!spritePool.Has(entity) && ImGui::MenuItem("Sprite")) {
+            auto& sprite = spritePool.Create(entity);
+            if (!sprites.empty()) {
+                sprite.spriteName = sprites.front();
+            }
+            sprite.maintainAspectRatio = true;
+        }
+        if (!texts.Has(entity) && ImGui::MenuItem("Text")) {
+            auto& text = texts.Create(entity);
+            text.content = "Text";
+            text.fontSize = 32.0f;
+            if (!fonts.empty()) {
+                text.fontName = fonts.front();
+            }
+        }
+        ImGui::EndPopup();
+    }
 }
 
 void CEntityPanel::DrawName(Core::SEntity entity) {
