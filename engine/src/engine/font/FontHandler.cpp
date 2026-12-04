@@ -1,5 +1,7 @@
 #include "engine/font/FontHandler.h"
 
+#include <filesystem>
+
 #include <SDL3/SDL_surface.h>
 #include <msdf-atlas-gen/msdf-atlas-gen.h>
 
@@ -238,14 +240,22 @@ CFontHandler::GetPolice(std::size_t id) {
 }
 
 void CFontHandler::LoadPolice(const std::string& name) {
-    auto fontTexturePath = mAssetParser.Get(EAssetType::Texture, name);
-    if (!fontTexturePath || !fontTexturePath->get().mMetadata.has_value()) {
+    // The baked atlas is always <temp>/textures/<name>.png + .json. Looking it
+    // up by name through the asset parser could pick any other file with the
+    // same name in the temp folder.
+    const auto cacheFolder =
+        std::filesystem::path(mFileHandler.GetTempFolder()) / "textures";
+    const SAsset cachedFont{.mType = EAssetType::Texture,
+                            .mMetadata = cacheFolder / (name + ".json"),
+                            .mPath = cacheFolder / (name + ".png")};
+    if (!std::filesystem::exists(cachedFont.mPath) ||
+        !std::filesystem::exists(*cachedFont.mMetadata)) {
         LOG_FATAL("Font {} does not seems to exists or has not be loaded yet: "
                   "file not found",
                   name);
     }
     SFontData fontData;
-    LoadExistingFontData(fontTexturePath->get(), fontData, mFileHandler);
+    LoadExistingFontData(cachedFont, fontData, mFileHandler);
     auto textureIndex =
         mTextureManager.LoadTextureFromSurface(name, fontData.surface);
 
@@ -303,7 +313,6 @@ void CFontHandler::LoadAllThePolices() {
     }
     auto group = mThreadPool.EnqueueJobs(jobs);
     group->WaitForCompletion();
-    mAssetParser.CheckAndUpdateAssets();
     for (const auto& fontName : cachedFontsToReload) {
         LoadPolice(fontName);
     }
