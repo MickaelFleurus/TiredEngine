@@ -15,11 +15,13 @@ TEST(SceneDocumentParserTests, LoadsDebugSceneDocument) {
 
     ASSERT_EQ(scene.name, "debug");
     ASSERT_EQ(scene.version, 1);
-    ASSERT_EQ(scene.entities.size(), 8);
-    EXPECT_EQ(scene.entities[1].hierarchy, "Group");
+    ASSERT_EQ(scene.entities.size(), 9);
+    ASSERT_TRUE(scene.entities[1].hierarchy.has_value());
+    EXPECT_EQ(scene.entities[1].hierarchy->at("parent"), "Group");
 
+    EXPECT_EQ(scene.entities[3].name, "Goblin_01");
     EXPECT_EQ(
-        scene.entities[2].components.at("EnemyAI").at("patrolPoints").size(),
+        scene.entities[3].components.at("EnemyAI").at("patrolPoints").size(),
         3);
 }
 
@@ -27,7 +29,8 @@ TEST(SceneDocumentParserTests, ReturnsEmptyDocumentForUnknownParent) {
     const nlohmann::json data = {
         {"sceneName", "invalid"},
         {"version", 1},
-        {"entities", {{{"name", "Child"}, {"parent", "Missing"}}}},
+        {"entities",
+         {{{"name", "Child"}, {"hierarchy", {{"parent", "Missing"}}}}}},
     };
 
     const auto scene = Scene::CSceneDocumentParser::Parse(data);

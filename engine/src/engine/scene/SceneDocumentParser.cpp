@@ -78,7 +78,23 @@ SSceneDocument CSceneDocumentParser::Parse(const nlohmann::json& data) {
                 entity.hierarchy = entityData.at("hierarchy");
             }
             if (entityData.contains("transform")) {
-                entity.transform = entityData.at("transform");
+                const auto& transform = entityData.at("transform");
+                if (!transform.is_object()) {
+                    LOG_ERROR("Entity transform must be an object");
+                    return {};
+                }
+                std::array<double, 3> vec3{};
+                std::array<double, 4> vec4{};
+                if ((transform.contains("pos") &&
+                     !ReadArray(transform.at("pos"), "transform.pos", vec3)) ||
+                    (transform.contains("rot") &&
+                     !ReadArray(transform.at("rot"), "transform.rot", vec4)) ||
+                    (transform.contains("scale") &&
+                     !ReadArray(transform.at("scale"), "transform.scale",
+                                vec3))) {
+                    return {};
+                }
+                entity.transform = transform;
             }
             if (entityData.contains("components")) {
                 const auto& components = entityData.at("components");
@@ -97,6 +113,19 @@ SSceneDocument CSceneDocumentParser::Parse(const nlohmann::json& data) {
                 }
             }
             document.entities.push_back(std::move(entity));
+        }
+
+        // Every parent must name an entity of this scene.
+        for (const auto& entity : document.entities) {
+            if (entity.hierarchy && entity.hierarchy->contains("parent")) {
+                const auto& parent = entity.hierarchy->at("parent");
+                if (!parent.is_string() ||
+                    (!parent.get<std::string>().empty() &&
+                     !entityNames.contains(parent.get<std::string>()))) {
+                    LOG_ERROR("Entity {} has an unknown parent", entity.name);
+                    return {};
+                }
+            }
         }
 
         return document;
