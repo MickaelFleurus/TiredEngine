@@ -115,7 +115,6 @@ SSceneDocument CSceneDocumentParser::Parse(const nlohmann::json& data) {
             document.entities.push_back(std::move(entity));
         }
 
-        // Every parent must name an entity of this scene.
         for (const auto& entity : document.entities) {
             if (entity.hierarchy && entity.hierarchy->contains("parent")) {
                 const auto& parent = entity.hierarchy->at("parent");

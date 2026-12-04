@@ -38,7 +38,7 @@ TEST(EntityManagerTests, RenameIsSeenThroughEveryHandle) {
     Core::CEntityManager entities(components);
     const auto entity = entities.Create(CStringId{"Old"});
     const auto copy = entity;
-    components.GetPool<Component::SLocalTransform>(); // pools hold handles too
+    components.GetPool<Component::SLocalTransform>();
 
     ASSERT_TRUE(entities.Rename(entity, "New"));
     EXPECT_EQ(entities.GetName(copy), CStringId{"New"});
@@ -68,7 +68,6 @@ TEST(ComponentPoolTests, UpdateListenersOutliveTheRegistrationCall) {
     int notifications = 0;
     pool.RegisterUpdateListener(
         [&notifications](Core::SEntity) { ++notifications; }, token);
-    // Overwrite the stack where the temporary std::function lived.
     volatile char scratch[512] = {};
     (void)scratch;
 
@@ -91,7 +90,6 @@ TEST(EntityManagerTests, ClearDestroysEntitiesAndTheirComponents) {
     EXPECT_TRUE(entities.GetEntities().empty());
     EXPECT_FALSE(entities.IsAlive(a));
     EXPECT_EQ(components.GetPool<Component::SLocalTransform>().Size(), 0u);
-    // Names are free again.
     entities.Create(CStringId{"A"});
     EXPECT_TRUE(entities.GetEntity(CStringId{"A"}).has_value());
 }

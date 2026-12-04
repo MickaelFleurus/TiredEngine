@@ -12,7 +12,6 @@ TEST(StringIdTests, SameNameSameId) {
 }
 
 TEST(StringIdTests, HashIsStableAcrossPlatforms) {
-    // Known 64-bit FNV-1a values: saved hashes stay valid everywhere.
     static_assert(CStringId::Hash("") == 0xcbf29ce484222325ull);
     static_assert(CStringId::Hash("a") == 0xaf63dc4c8601ec8cull);
     static_assert(CStringId{"a"}.GetHash() == 0xaf63dc4c8601ec8cull);

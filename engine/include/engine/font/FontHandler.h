@@ -49,7 +49,6 @@ private:
     void LoadPolice(const std::string& name);
     std::vector<CPolice> mPolices;
     std::unordered_map<std::string, std::size_t> mPoliceNameToIndex;
-    // Missing fonts already reported, so the fallback is logged only once.
     std::unordered_set<std::string> mReportedMissingPolices;
 
     Utils::CFileHandler& mFileHandler;

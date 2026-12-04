@@ -75,15 +75,12 @@ void Logger::WriteAsync(LogLevel level, const std::string& msg,
     message.timestamp = std::chrono::system_clock::now();
 
     if (!s_Running.load(std::memory_order_acquire)) {
-        // Not initialized (or shut down): print directly instead of dropping.
         FlushMessage(message);
     } else {
         Enqueue(std::move(message));
     }
 
     if (level == LogLevel::Fatal) {
-        // Stop here, after everything queued so far has been written. The
-        // caller must not keep running on whatever state caused the error.
         Shutdown();
         std::abort();
     }

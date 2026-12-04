@@ -103,8 +103,6 @@ JsonToGlyphs(const nlohmann::json& jsonData) {
 }
 
 msdfgen::FontMetrics JsonToFontMetrics(const nlohmann::json& jsonData) {
-    // at() throws on a missing key; operator[] on a const json is undefined
-    // behaviour (an assertion in debug builds).
     msdfgen::FontMetrics fontMetrics;
     const auto& metrics = jsonData.at("fontMetrics");
     fontMetrics.emSize = metrics.at("emSize");
@@ -242,9 +240,6 @@ CFontHandler::GetPolice(std::size_t id) {
 }
 
 void CFontHandler::LoadPolice(const std::string& name) {
-    // The baked atlas is always <temp>/textures/<name>.png + .json. Looking it
-    // up by name through the asset parser could pick any other file with the
-    // same name in the temp folder.
     const auto cacheFolder =
         std::filesystem::path(mFileHandler.GetTempFolder()) / "textures";
     const SAsset cachedFont{.mType = EAssetType::Texture,
@@ -324,8 +319,6 @@ void CFontHandler::LoadAllThePolices() {
             IsCurrentFontMetadata(mFileHandler.LoadJson(glyphMetadataFilePath));
         if (!hasGlyphTexture || !hasCurrentMetadata) {
             cachedFontsToReload.push_back(fontName);
-            // Each job creates its own FreeType handle: a handle must not be
-            // used from several threads at once.
             jobs.push_back([this, fontFile]() { LoadFont(fontFile); });
         } else {
             LoadPolice(fontName);

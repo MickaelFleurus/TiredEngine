@@ -82,9 +82,6 @@ std::optional<uint32_t> CVulkanRendering::AcquireNextImage() {
             mContext.device, mSwapchain.GetSwapchain(), UINT64_MAX,
             mImageAvailableSemaphore, VK_NULL_HANDLE, &imageIndex);
         result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
-        // SUBOPTIMAL still acquired an image (and will signal the semaphore):
-        // use it, Present() recreates the swapchain afterwards. Only a real
-        // failure (e.g. OUT_OF_DATE) recreates here.
         mSwapchain.Recreate();
         if (auto result = vkAcquireNextImageKHR(
                 mContext.device, mSwapchain.GetSwapchain(), UINT64_MAX,
@@ -94,7 +91,7 @@ std::optional<uint32_t> CVulkanRendering::AcquireNextImage() {
             return std::nullopt;
         }
     }
-    EnsureFrameFences(); // the swapchain may have been recreated
+    EnsureFrameFences();
     return imageIndex;
 }
 
@@ -233,9 +230,6 @@ void CVulkanRendering::BeginRenderPass(uint32_t index, VkViewport viewport,
                     VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                     VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
 
-    // Depth: UNDEFINED -> DEPTH_ATTACHMENT_OPTIMAL. The old contents are
-    // discarded, which is fine since the attachment is cleared on load. The
-    // source stage covers the previous frame's depth tests on this image.
     transitionImage(commandBuffer, depthImage, VK_IMAGE_LAYOUT_UNDEFINED,
                     VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
                     VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |

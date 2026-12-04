@@ -18,11 +18,9 @@ public:
     explicit CEntityManager(Component::CManager& componentManager);
     SEntity Create(CStringId name);
     bool Rename(SEntity entity, const std::string& name);
-    // The entity's name (empty if the entity is not alive).
     const CStringId& GetName(SEntity entity) const;
 
     void Destroy(SEntity e);
-    // Destroys every entity.
     void Clear();
 
     bool IsAlive(SEntity e) const;
@@ -33,7 +31,7 @@ public:
 private:
     std::vector<uint32_t> mEntityGeneration;
     std::vector<uint32_t> mFreeIndices;
-    std::vector<CStringId> mNames; // indexed by entity id
+    std::vector<CStringId> mNames;
     std::unordered_map<CStringId, uint32_t, CStringIdHash> mEntityNames;
     Component::CManager& mComponentManager;
 };

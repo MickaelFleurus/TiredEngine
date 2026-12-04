@@ -21,10 +21,6 @@ CStagingBuffer::CStagingBuffer(const SContext& context)
 
     VkCommandPoolCreateInfo poolInfo{
         VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
-    // Uploads run on the graphics queue: they record barriers with
-    // fragment-shader stages (texture uploads), which a dedicated transfer
-    // queue family cannot execute, and they would otherwise need queue
-    // family ownership transfers.
     poolInfo.queueFamilyIndex = mContext.graphicsQueueFamilyIndex;
     poolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
     vkCreateCommandPool(mContext.device, &poolInfo, nullptr, &mCmdPool);

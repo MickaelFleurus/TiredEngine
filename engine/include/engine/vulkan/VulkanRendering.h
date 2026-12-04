@@ -28,8 +28,6 @@ public:
     void EndRenderPass(uint32_t index);
 
 private:
-    // One fence per swapchain image. The image count can change when the
-    // swapchain is recreated, so this grows the set when needed.
     void EnsureFrameFences();
 
     const SContext& mContext;

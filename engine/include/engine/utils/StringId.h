@@ -6,11 +6,6 @@
 #include <string>
 #endif
 
-// An identifier built from a name. It always holds a 64-bit hash of the
-// name, and comparisons and hashing only use that, so editor and game builds
-// behave the same. The name itself is kept only in EDITOR_MODE builds, for
-// the editor and debugging: GetName() does not exist in the game, so code
-// that needs names has to be editor-only.
 class CStringId {
 public:
     constexpr CStringId() = default;
@@ -40,7 +35,6 @@ public:
         return mHash == other.mHash;
     }
 
-    // 64-bit FNV-1a: fixed across platforms and compilers, unlike std::hash.
     static constexpr uint64_t Hash(std::string_view name) {
         uint64_t hash = 0xcbf29ce484222325ull;
         for (const char c : name) {

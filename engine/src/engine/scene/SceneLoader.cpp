@@ -30,8 +30,6 @@ void CSceneLoader::LoadSceneFromFile(const std::filesystem::path& path) {
         return;
     }
 
-    // Loading replaces the current scene: without this, loading twice (or
-    // switching scenes) piled the new entities on top of the old ones.
     mEntityManager.Clear();
     mCurrentScenePath = path;
     mOriginalEntityData.clear();

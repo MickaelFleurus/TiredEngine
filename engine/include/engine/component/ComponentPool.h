@@ -27,8 +27,6 @@ class CPool : public IPool {
 public:
     CPool() = default;
 
-    // Creates the entity's component, or returns the existing one (the
-    // arguments are then ignored): an entity has at most one T.
     template <typename... Args>
     T& Create(Core::SEntity entity, Args... args) {
         if (Has(entity)) {
@@ -88,9 +86,6 @@ public:
 
     void RegisterUpdateListener(std::function<void(Core::SEntity)> fn,
                                 CToken& token) {
-        // The guarded container only keeps a reference, so the function must
-        // live in the pool (std::list keeps element addresses stable). `fn`
-        // itself is destroyed when this call returns.
         mListeners.push_back(std::move(fn));
         mToNotify.Add(mListeners.back(), token);
     }

@@ -30,8 +30,6 @@ std::optional<fs::path> SearchMetaFile(fs::path filePath) {
     return std::nullopt;
 }
 
-// Number and total size of the regular files directly inside `path`
-// (subfolders are not included).
 std::pair<std::uint64_t, std::uint64_t> MeasureFolderFiles(const fs::path& path) {
     std::uint64_t count = 0;
     std::uint64_t size = 0;
@@ -104,7 +102,6 @@ void CAssetParser::InitializeMonitoredFolders() {
 }
 
 void CAssetParser::ParseMonitoredFolder(fs::path p) {
-    // The log folder changes on every log line and holds no assets.
     const auto logFolder =
         (fs::path(mFileHandler.GetTempFolder()) / "logs").lexically_normal();
     std::vector<fs::path> toExplore;
@@ -114,8 +111,6 @@ void CAssetParser::ParseMonitoredFolder(fs::path p) {
             toExplore.push_back(item);
         }
     }
-    // Subfolders are monitored on their own, so only this folder's files
-    // are measured here, the same way HasFoldersChanged measures them.
     const auto [fileCount, folderSize] = MeasureFolderFiles(p);
     mMonitoredFolders.push_back({.path = p,
                                  .lastWriteTime = fs::last_write_time(p),
@@ -137,15 +132,13 @@ bool CAssetParser::HasFoldersChanged() const {
 
         const auto [fileCount, folderSize] = MeasureFolderFiles(folder.path);
         if (fileCount != folder.fileCount || folderSize != folder.folderSize) {
-            return true; // A file was added, removed or resized
+            return true;
         }
     }
     return false;
 }
 
 void CAssetParser::CheckAndUpdateAssets() {
-    // Called every frame, but checking stats every monitored folder and file
-    // on disk: once a second is plenty for hot reload.
     const auto now = std::chrono::steady_clock::now();
     if (now - mLastCheck < std::chrono::seconds(1)) {
         return;
@@ -154,7 +147,7 @@ void CAssetParser::CheckAndUpdateAssets() {
 
     if (HasFoldersChanged()) {
         mAssets.clear();
-        InitializeMonitoredFolders(); // also re-parses everything
+        InitializeMonitoredFolders();
     }
 }
 

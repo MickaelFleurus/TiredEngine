@@ -36,7 +36,6 @@ public:
 
     void LoadSceneFromFile(const std::filesystem::path& path);
 #ifdef EDITOR_MODE
-    // Saving writes entity names, which only exist in editor builds.
     bool SaveCurrentScene() const;
 #endif
 

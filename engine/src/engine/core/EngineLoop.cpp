@@ -50,8 +50,6 @@ bool CEngineLoop::Run() {
     mSpriteManager.Load();
     while (mInputs.Poll()) {
         auto currentTime = std::chrono::high_resolution_clock::now();
-        // duration<float> keeps the fraction: duration_cast<seconds> rounded
-        // every frame down to 0.
         const float deltaTime =
             std::chrono::duration<float>(currentTime - mLastFrameTime).count();
         mLastFrameTime = currentTime;

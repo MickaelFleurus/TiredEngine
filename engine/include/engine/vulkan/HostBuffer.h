@@ -37,9 +37,6 @@ public:
     bool AppendData(const std::vector<T>& data) {
         const auto alignment = mContext.physicalDeviceProperties.limits
                                    .minStorageBufferOffsetAlignment;
-        // Elements are tightly packed: shaders read them as a plain array.
-        // Only the block size is rounded up, so the next block starts
-        // aligned.
         const auto alignedItemSize = sizeof(T);
         const auto totalSize =
             (sizeof(T) * data.size() + alignment - 1) / alignment * alignment;
@@ -71,9 +68,6 @@ public:
         }
         const auto alignment = mContext.physicalDeviceProperties.limits
                                    .minStorageBufferOffsetAlignment;
-        // Elements are tightly packed: shaders read them as a plain array.
-        // Only the block size is rounded up, so the next block starts
-        // aligned.
         const auto alignedItemSize = sizeof(T);
         const auto totalSize =
             (sizeof(T) * data.size() + alignment - 1) / alignment * alignment;
