@@ -296,9 +296,11 @@ CPolice& CFontHandler::GetPolice(const std::string& name) {
     if (mPolices.empty()) {
         LOG_FATAL("No font is loaded, cannot draw text with font {}.", name);
     }
-    LOG_ERROR("Police {} was not loaded and is probably missing from the "
-              "assets. Using police {} instead.",
-              name, mPolices.front().GetName());
+    if (mReportedMissingPolices.insert(name).second) {
+        LOG_ERROR("Police {} was not loaded and is probably missing from the "
+                  "assets. Using police {} instead.",
+                  name, mPolices.front().GetName());
+    }
     return mPolices.front();
 }
 
