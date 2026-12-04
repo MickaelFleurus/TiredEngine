@@ -275,12 +275,6 @@ CPolice& CFontHandler::GetPolice(const std::string& name) {
 }
 
 void CFontHandler::LoadAllThePolices() {
-    auto freeType = msdfgen::initializeFreetype();
-    if (!freeType) {
-        LOG_ERROR("Failed to initialize FreeType!");
-        return;
-    }
-
     LOG_INFO("Loading fonts...");
     std::vector<std::function<void()>> jobs;
     std::vector<std::string> cachedFontsToReload;
@@ -300,8 +294,9 @@ void CFontHandler::LoadAllThePolices() {
             IsCurrentFontMetadata(mFileHandler.LoadJson(glyphMetadataFilePath));
         if (!hasGlyphTexture || !hasCurrentMetadata) {
             cachedFontsToReload.push_back(fontName);
-            jobs.push_back(
-                [this, fontFile, freeType]() { LoadFont(fontFile, freeType); });
+            // Each job creates its own FreeType handle: a handle must not be
+            // used from several threads at once.
+            jobs.push_back([this, fontFile]() { LoadFont(fontFile); });
         } else {
             LoadPolice(fontName);
         }
@@ -319,7 +314,8 @@ bool CFontHandler::LoadFont(const SAsset& fontAsset,
                             msdfgen::FreetypeHandle* freeType) {
 
     const auto fontName = fontAsset.mPath.stem().string();
-    if (!freeType) {
+    const bool ownsFreeType = freeType == nullptr;
+    if (ownsFreeType) {
         freeType = msdfgen::initializeFreetype();
         if (!freeType) {
             LOG_ERROR("Failed to initialize FreeType for font: {}", fontName);
@@ -328,19 +324,26 @@ bool CFontHandler::LoadFont(const SAsset& fontAsset,
     }
 
     SFontData fontData = CreateFontData(freeType, fontAsset.mPath.string());
+    if (ownsFreeType) {
+        msdfgen::deinitializeFreetype(freeType);
+    }
 
-    if (!mFileHandler.SaveTextureFile(fontName, fontData.surface)) {
+    bool saved = fontData.surface != nullptr;
+    if (saved && !mFileHandler.SaveTextureFile(fontName, fontData.surface)) {
         LOG_ERROR("Could not save font texture {}.", fontName);
-        return false;
+        saved = false;
     }
-    if (!mFileHandler.SaveJson(
-            fontName, "textures",
-            GlyphsToJson(fontData.glyphInfos, fontData.fontMetrics))) {
+    if (saved && !mFileHandler.SaveJson(fontName, "textures",
+                                        GlyphsToJson(fontData.glyphInfos,
+                                                     fontData.fontMetrics))) {
         LOG_ERROR("Could not save font metadata {}.", fontName);
-        return false;
+        saved = false;
     }
-    LOG_INFO("Loaded font: {}", fontName);
-    return true;
+    SDL_DestroySurface(fontData.surface);
+    if (saved) {
+        LOG_INFO("Loaded font: {}", fontName);
+    }
+    return saved;
 }
 // TODO!! Remove screen space code and use transform for everything
 } // namespace Font
