@@ -66,7 +66,7 @@ bool EditSprite(Component::SSprite& sprite) {
 
 namespace Debug {
 
-CEntityPanel::CEntityPanel(const Core::CEntityManager& entities,
+CEntityPanel::CEntityPanel(Core::CEntityManager& entities,
                            Component::CManager& components)
     : mEntities(entities), mComponents(components) {
 }
@@ -89,6 +89,11 @@ void CEntityPanel::Draw() {
 }
 
 void CEntityPanel::DrawList() {
+    if (ImGui::Button("New entity")) {
+        mSelected = mEntities.Create(CStringId{"Entity"});
+    }
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(-FLT_MIN);
     ImGui::InputTextWithHint("##Filter", "Filter", &mFilter);
 
     auto entities = mEntities.GetEntities();
@@ -114,8 +119,13 @@ void CEntityPanel::DrawList() {
 }
 
 void CEntityPanel::DrawInspector(Core::SEntity entity) {
-    ImGui::TextUnformatted(mEntities.GetName(entity).GetName().c_str());
+    DrawName(entity);
     ImGui::TextDisabled("id %u, generation %u", entity.id, entity.generation);
+    ImGui::SameLine();
+    DrawDelete(entity);
+    if (!mEntities.IsAlive(entity)) {
+        return;
+    }
 
     if (const auto& pool = mComponents.GetPool<Component::SHierarchy>();
         pool.Has(entity)) {
@@ -130,6 +140,86 @@ void CEntityPanel::DrawInspector(Core::SEntity entity) {
     EditComponent<Component::SText>(mComponents, entity, "Text", EditText);
     EditComponent<Component::SSprite>(mComponents, entity, "Sprite",
                                       EditSprite);
+}
+
+void CEntityPanel::DrawName(Core::SEntity entity) {
+    if (mNameBufferOwner != entity) {
+        mNameBufferOwner = entity;
+        mNameBuffer = mEntities.GetName(entity).GetName();
+        mRenameFailed = false;
+    }
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::InputText("##Name", &mNameBuffer,
+                         ImGuiInputTextFlags_EnterReturnsTrue) ||
+        ImGui::IsItemDeactivatedAfterEdit()) {
+        if (mNameBuffer != mEntities.GetName(entity).GetName()) {
+            Rename(entity, mNameBuffer);
+        }
+    }
+    if (mRenameFailed) {
+        ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f),
+                           "Name is empty or already used");
+    }
+}
+
+void CEntityPanel::DrawDelete(Core::SEntity entity) {
+    if (ImGui::SmallButton("Delete")) {
+        ImGui::OpenPopup("Delete entity");
+    }
+    if (ImGui::BeginPopup("Delete entity")) {
+        ImGui::Text("Delete %s and its children?",
+                    mEntities.GetName(entity).GetName().c_str());
+        if (ImGui::Button("Delete")) {
+            Delete(entity);
+            mSelected.reset();
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cancel")) {
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+}
+
+void CEntityPanel::Rename(Core::SEntity entity, const std::string& name) {
+    const CStringId oldName = mEntities.GetName(entity);
+    mRenameFailed = !mEntities.Rename(entity, name);
+    if (mRenameFailed) {
+        return;
+    }
+    const CStringId newName{name};
+    auto& hierarchies = mComponents.GetPool<Component::SHierarchy>();
+    for (const auto other : mEntities.GetEntities()) {
+        if (!hierarchies.Has(other)) {
+            continue;
+        }
+        hierarchies.Update(other, [&](Component::SHierarchy& hierarchy) {
+            if (hierarchy.parent == oldName) {
+                hierarchy.parent = newName;
+            }
+            std::ranges::replace(hierarchy.children, oldName, newName);
+        });
+    }
+}
+
+void CEntityPanel::Delete(Core::SEntity entity) {
+    const CStringId name = mEntities.GetName(entity);
+    auto& hierarchies = mComponents.GetPool<Component::SHierarchy>();
+    for (const auto other : mEntities.GetEntities()) {
+        if (other == entity || !mEntities.IsAlive(other) ||
+            !hierarchies.Has(other)) {
+            continue;
+        }
+        if (hierarchies.Get(other).parent == name) {
+            Delete(other);
+        } else {
+            hierarchies.Update(other, [&](Component::SHierarchy& hierarchy) {
+                std::erase(hierarchy.children, name);
+            });
+        }
+    }
+    mEntities.Destroy(entity);
 }
 
 } // namespace Debug
