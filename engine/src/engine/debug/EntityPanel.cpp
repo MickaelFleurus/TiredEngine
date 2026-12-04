@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <span>
 #include <unordered_map>
 #include <unordered_set>
@@ -11,22 +12,24 @@
 #include <imgui_stdlib.h>
 
 #include "engine/component/ComponentManager2.h"
+#include "engine/component/TransformAnimatorComponent.h"
 #include "engine/component/TransformComponent.h"
 #include "engine/component/UiComponents.h"
 #include "engine/core/EntityManager.h"
 #include "engine/core/SpriteAnimation.h"
+#include "engine/core/TransformSystem.h"
 #include "engine/font/FontHandler.h"
 #include "engine/renderer/SpriteManager.h"
 
 namespace {
 
 template <typename T, typename EditFn>
-void EditComponent(Component::CManager& components, Core::SEntity entity,
+bool EditComponent(Component::CManager& components, Core::SEntity entity,
                    const char* label, bool removable, EditFn&& edit) {
     auto& pool = components.GetPool<T>();
     if (!pool.Has(entity) ||
         !ImGui::CollapsingHeader(label, ImGuiTreeNodeFlags_DefaultOpen)) {
-        return;
+        return false;
     }
     T copy = pool.Get(entity);
     ImGui::PushID(label);
@@ -38,6 +41,7 @@ void EditComponent(Component::CManager& components, Core::SEntity entity,
     } else if (changed) {
         pool.Update(entity, [&copy](T& value) { value = copy; });
     }
+    return remove;
 }
 
 bool PickString(const char* label, std::string& value,
@@ -65,6 +69,142 @@ bool EditTransform(Component::SLocalTransform& transform) {
         changed = true;
     }
     changed |= ImGui::DragFloat3("Scale", &transform.scale.x, 0.01f);
+    return changed;
+}
+
+bool PickEase(Core::EEase& ease) {
+    bool changed = false;
+    if (ImGui::BeginCombo("##ease", Core::EaseName(ease).data())) {
+        for (const auto option :
+             {Core::EEase::Linear, Core::EEase::Step, Core::EEase::In,
+              Core::EEase::Out, Core::EEase::InOut}) {
+            if (ImGui::Selectable(Core::EaseName(option).data(),
+                                  option == ease)) {
+                ease = option;
+                changed = true;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    return changed;
+}
+
+template <typename T, typename EditValue>
+bool EditTrack(const char* label, std::vector<Core::SKey<T>>& keys, float time,
+               const T& emptyValue, EditValue editValue) {
+    const std::string header =
+        std::format("{} ({} keys)###{}", label, keys.size(), label);
+    if (!ImGui::TreeNode(header.c_str())) {
+        return false;
+    }
+    bool changed = false;
+    std::optional<std::size_t> removed;
+    for (std::size_t i = 0; i < keys.size(); ++i) {
+        auto& key = keys[i];
+        ImGui::PushID(static_cast<int>(i));
+        ImGui::SetNextItemWidth(55.0f);
+        changed |= ImGui::DragFloat("##time", &key.time, 0.01f, 0.0f, 3600.0f,
+                                    "%.2fs");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(150.0f);
+        changed |= editValue(key.value);
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(70.0f);
+        changed |= PickEase(key.ease);
+        ImGui::SetItemTooltip("Easing towards the next key");
+        ImGui::SameLine();
+        if (ImGui::SmallButton("x")) {
+            removed = i;
+        }
+        ImGui::PopID();
+    }
+    if (removed) {
+        keys.erase(keys.begin() + static_cast<std::ptrdiff_t>(*removed));
+        changed = true;
+    }
+    const std::string add = std::format("Add key at {:.2f}s", time);
+    if (ImGui::SmallButton(add.c_str()) &&
+        std::ranges::none_of(keys, [time](const auto& key) {
+            return std::abs(key.time - time) < 1e-3f;
+        })) {
+        const T value = Core::Sample(keys, time).value_or(emptyValue);
+        keys.push_back({time, value, Core::EEase::Linear});
+        changed = true;
+    }
+    if (changed) {
+        std::ranges::stable_sort(keys, {}, &Core::SKey<T>::time);
+    }
+    ImGui::TreePop();
+    return changed;
+}
+
+bool EditTransformAnimator(Component::STransformAnimator& animator) {
+    bool changed = false;
+    if (ImGui::BeginCombo("Playback",
+                          Core::PlaybackName(animator.playback).data())) {
+        for (const auto option : {Core::EPlayback::Once, Core::EPlayback::Loop,
+                                  Core::EPlayback::PingPong}) {
+            if (ImGui::Selectable(Core::PlaybackName(option).data(),
+                                  option == animator.playback)) {
+                animator.playback = option;
+                animator.time = 0.0f;
+                animator.finished = false;
+                changed = true;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    changed |= ImGui::Checkbox("Relative to rest pose", &animator.relative);
+    ImGui::SetItemTooltip("Keys are offsets from the rest pose instead of "
+                          "absolute values");
+    changed |= ImGui::DragFloat("Speed", &animator.speed, 0.01f, -10.0f, 10.0f);
+
+    if (ImGui::Button(animator.playing ? "Pause" : "Play")) {
+        if (!animator.playing && animator.finished) {
+            animator.time = 0.0f;
+            animator.finished = false;
+        }
+        animator.playing = !animator.playing;
+        changed = true;
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Restart")) {
+        animator.time = 0.0f;
+        animator.finished = false;
+        animator.playing = true;
+        changed = true;
+    }
+
+    const float duration = Core::GetDuration(animator.tracks);
+    float time =
+        Core::GetSampleTime(animator.playback, animator.time, duration);
+    if (ImGui::SliderFloat("Time", &time, 0.0f, std::max(duration, 0.01f),
+                           "%.2fs")) {
+        animator.time = time;
+        animator.playing = false;
+        animator.finished = false;
+        changed = true;
+    }
+
+    const auto& rest = animator.rest.value_or(Component::SLocalTransform{});
+    const bool relative = animator.relative;
+    changed |= EditTrack<glm::vec3>(
+        "Position", animator.tracks.position, time,
+        relative ? glm::vec3{0.0f} : rest.position, [](glm::vec3& value) {
+            return ImGui::DragFloat3("##value", &value.x, 1.0f);
+        });
+    changed |= EditTrack<float>(
+        "Rotation", animator.tracks.rotation, time,
+        relative ? 0.0f : glm::degrees(glm::roll(rest.rotation)),
+        [](float& value) {
+            return ImGui::DragFloat("##value", &value, 0.5f, 0.0f, 0.0f,
+                                    "%.1f deg");
+        });
+    changed |= EditTrack<glm::vec3>(
+        "Scale", animator.tracks.scale, time,
+        relative ? glm::vec3{1.0f} : rest.scale, [](glm::vec3& value) {
+            return ImGui::DragFloat3("##value", &value.x, 0.01f);
+        });
     return changed;
 }
 
@@ -352,8 +492,29 @@ void CEntityPanel::DrawInspector(Core::SEntity entity) {
 
     const auto fonts = GetFontNames();
     const auto sprites = GetSpriteNames();
-    EditComponent<Component::SLocalTransform>(mComponents, entity, "Transform",
-                                              false, EditTransform);
+    auto& transformAnimators =
+        mComponents.GetPool<Component::STransformAnimator>();
+    if (transformAnimators.Has(entity) && transformAnimators.Get(entity).rest) {
+        EditComponent<Component::STransformAnimator>(
+            mComponents, entity, "Transform (rest pose)", false,
+            [](Component::STransformAnimator& animator) {
+                return EditTransform(*animator.rest);
+            });
+    } else {
+        EditComponent<Component::SLocalTransform>(
+            mComponents, entity, "Transform", false, EditTransform);
+    }
+    const auto rest = transformAnimators.Has(entity)
+                          ? transformAnimators.Get(entity).rest
+                          : std::nullopt;
+    if (EditComponent<Component::STransformAnimator>(mComponents, entity,
+                                                     "Transform animator", true,
+                                                     EditTransformAnimator) &&
+        rest) {
+        mComponents.GetPool<Component::SLocalTransform>().Update(
+            entity,
+            [&rest](Component::SLocalTransform& local) { local = *rest; });
+    }
     EditComponent<Component::SText>(
         mComponents, entity, "Text", true,
         [&fonts](Component::SText& text) { return EditText(text, fonts); });
@@ -379,8 +540,10 @@ void CEntityPanel::DrawAddComponent(Core::SEntity entity,
     auto& texts = mComponents.GetPool<Component::SText>();
     auto& spritePool = mComponents.GetPool<Component::SSprite>();
     auto& animators = mComponents.GetPool<Component::SSpriteAnimator>();
+    auto& transformAnimators =
+        mComponents.GetPool<Component::STransformAnimator>();
     const bool hasVisual = spritePool.Has(entity) || animators.Has(entity);
-    if (texts.Has(entity) && hasVisual) {
+    if (texts.Has(entity) && hasVisual && transformAnimators.Has(entity)) {
         return;
     }
     if (ImGui::Button("Add component")) {
@@ -406,6 +569,10 @@ void CEntityPanel::DrawAddComponent(Core::SEntity entity,
                 }
             }
             animator.maintainAspectRatio = true;
+        }
+        if (!transformAnimators.Has(entity) &&
+            ImGui::MenuItem("Transform animator")) {
+            transformAnimators.Create(entity);
         }
         if (!texts.Has(entity) && ImGui::MenuItem("Text")) {
             auto& text = texts.Create(entity);
@@ -534,6 +701,11 @@ void CEntityPanel::SetParent(Core::SEntity entity,
     const CStringId name = mEntities.GetName(entity);
     auto& hierarchies = mComponents.GetPool<Component::SHierarchy>();
     auto& worlds = mComponents.GetPool<Component::SWorldTransform>();
+    Component::SWorldTransform oldParentWorld{};
+    if (const auto oldParent = GetParent(entity);
+        oldParent && worlds.Has(*oldParent)) {
+        oldParentWorld = worlds.Get(*oldParent);
+    }
 
     if (const auto oldParent = GetParent(entity);
         oldParent && hierarchies.Has(*oldParent)) {
@@ -575,12 +747,27 @@ void CEntityPanel::SetParent(Core::SEntity entity,
     if (!locals.Has(entity)) {
         return;
     }
-    locals.Update(entity, [&](Component::SLocalTransform& local) {
+    const auto toLocal = [&](const Component::SWorldTransform& transform) {
+        Component::SLocalTransform local;
         local.position = inverseRotation *
-                         (world.position - parentWorld.position) / parentScale;
-        local.rotation = inverseRotation * world.rotation;
-        local.scale = world.scale / parentScale;
+                         (transform.position - parentWorld.position) /
+                         parentScale;
+        local.rotation = inverseRotation * transform.rotation;
+        local.scale = transform.scale / parentScale;
+        return local;
+    };
+    locals.Update(entity, [&](Component::SLocalTransform& local) {
+        local = toLocal(world);
     });
+    auto& transformAnimators =
+        mComponents.GetPool<Component::STransformAnimator>();
+    if (transformAnimators.Has(entity) && transformAnimators.Get(entity).rest) {
+        transformAnimators.Update(
+            entity, [&](Component::STransformAnimator& animator) {
+                animator.rest = toLocal(
+                    Core::ComposeTransform(oldParentWorld, *animator.rest));
+            });
+    }
     if (worlds.Has(entity)) {
         worlds.Update(
             entity, [&](Component::SWorldTransform& value) { value = world; });
