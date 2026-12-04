@@ -130,6 +130,12 @@ void CSwapchain::Recreate() {
     mDepthBuffer =
         CreateDepthBuffer(mContext.vmaAllocator, mContext.device, mExtent);
 
+    // Free the previous frame command buffers before allocating new ones.
+    if (!mCommandBuffers.empty()) {
+        vkFreeCommandBuffers(mContext.device, mCommandPool,
+                             static_cast<uint32_t>(mCommandBuffers.size()),
+                             mCommandBuffers.data());
+    }
     mCommandBuffers = std::move(CreateCommandBuffers(
         mContext.device, mCommandPool, mImageViews.size()));
 }
