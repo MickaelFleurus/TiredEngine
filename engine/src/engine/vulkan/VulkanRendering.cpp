@@ -2,13 +2,37 @@
 
 #include "engine/utils/Logger.h"
 
+namespace {
+void transitionImage(VkCommandBuffer cmd, VkImage image, VkImageLayout oldL,
+                     VkImageLayout newL, VkPipelineStageFlags2 srcStage,
+                     VkAccessFlags2 srcAccess, VkPipelineStageFlags2 dstStage,
+                     VkAccessFlags2 dstAccess,
+                     VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT) {
+    VkImageMemoryBarrier2 b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
+    b.srcStageMask = srcStage;
+    b.srcAccessMask = srcAccess;
+    b.dstStageMask = dstStage;
+    b.dstAccessMask = dstAccess;
+    b.oldLayout = oldL;
+    b.newLayout = newL;
+    b.srcQueueFamilyIndex = b.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    b.image = image;
+    b.subresourceRange = {aspect, 0, 1, 0, 1};
+
+    VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+    dep.imageMemoryBarrierCount = 1;
+    dep.pImageMemoryBarriers = &b;
+    vkCmdPipelineBarrier2(cmd, &dep);
+}
+} // namespace
+
 namespace Vulkan {
 
-CVulkanRendering::CVulkanRendering(CVulkanContext& vulkanContext)
-    : mVulkanContext(vulkanContext) {
-    VkDevice device = mVulkanContext.GetDevice();
-    vkGetDeviceQueue(device, mVulkanContext.GetGraphicsQueueFamilyIndex(), 0,
-                     &mQueue);
+CVulkanRendering::CVulkanRendering(const SContext& context,
+                                   CSwapchain& swapchain)
+    : mContext(context), mSwapchain(swapchain) {
+    VkDevice device = mContext.device;
+    vkGetDeviceQueue(device, mContext.graphicsQueueFamilyIndex, 0, &mQueue);
 
     VkSemaphoreCreateInfo semaphoreInfo{};
     semaphoreInfo.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
@@ -21,7 +45,7 @@ CVulkanRendering::CVulkanRendering(CVulkanContext& vulkanContext)
     }
 
     // Create fence
-    for (int i = 0; i < mVulkanContext.GetImageCount(); ++i) {
+    for (int i = 0; i < mSwapchain.GetImagesCount(); ++i) {
         VkFenceCreateInfo fenceInfo{};
         fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
         fenceInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT;
@@ -38,7 +62,7 @@ CVulkanRendering::~CVulkanRendering() {
 }
 
 void CVulkanRendering::Destroy() {
-    VkDevice device = mVulkanContext.GetDevice();
+    VkDevice device = mContext.device;
     WaitIdle();
     vkDestroySemaphore(device, mRenderFinishedSemaphore, nullptr);
     vkDestroySemaphore(device, mImageAvailableSemaphore, nullptr);
@@ -50,14 +74,13 @@ void CVulkanRendering::Destroy() {
 std::optional<uint32_t> CVulkanRendering::AcquireNextImage() {
     uint32_t imageIndex;
     if (auto result = vkAcquireNextImageKHR(
-            mVulkanContext.GetDevice(), mVulkanContext.GetSwapchain(),
-            UINT64_MAX, mImageAvailableSemaphore, VK_NULL_HANDLE, &imageIndex);
+            mContext.device, mSwapchain.GetSwapchain(), UINT64_MAX,
+            mImageAvailableSemaphore, VK_NULL_HANDLE, &imageIndex);
         result != VK_SUCCESS) {
-        mVulkanContext.RecreateSwapchainResources();
+        mSwapchain.Recreate();
         if (auto result = vkAcquireNextImageKHR(
-                mVulkanContext.GetDevice(), mVulkanContext.GetSwapchain(),
-                UINT64_MAX, mImageAvailableSemaphore, VK_NULL_HANDLE,
-                &imageIndex);
+                mContext.device, mSwapchain.GetSwapchain(), UINT64_MAX,
+                mImageAvailableSemaphore, VK_NULL_HANDLE, &imageIndex);
             result != VK_SUCCESS) {
             LOG_ERROR("Failed to acquire swapchain image after recreation!");
             return std::nullopt;
@@ -74,7 +97,7 @@ void CVulkanRendering::SubmitSync(VkCommandBuffer commandBuffer,
     submitInfo.commandBufferCount = 1;
     submitInfo.pCommandBuffers = &commandBuffer;
 
-    VkDevice device = mVulkanContext.GetDevice();
+    VkDevice device = mContext.device;
     vkResetFences(device, 1, &mFrameFences[imageIndex]);
     if (vkQueueSubmit(mQueue, 1, &submitInfo, mFrameFences[imageIndex]) !=
         VK_SUCCESS) {
@@ -123,7 +146,7 @@ void CVulkanRendering::SubmitSyncSingleUse(
 }
 
 void CVulkanRendering::Present(uint32_t imageIndex) {
-    VkSwapchainKHR swapchain = mVulkanContext.GetSwapchain();
+    VkSwapchainKHR swapchain = mSwapchain.GetSwapchain();
     VkPresentInfoKHR presentInfo{};
     presentInfo.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
 
@@ -137,7 +160,7 @@ void CVulkanRendering::Present(uint32_t imageIndex) {
     VkResult result = vkQueuePresentKHR(mQueue, &presentInfo);
 
     if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR) {
-        mVulkanContext.RecreateSwapchainResources();
+        mSwapchain.Recreate();
     } else if (result != VK_SUCCESS) {
         LOG_FATAL("Failed to present swapchain image: {}",
                   static_cast<int>(result));
@@ -150,25 +173,43 @@ void CVulkanRendering::WaitIdle() const {
 
 void CVulkanRendering::BeginRenderPass(uint32_t index, VkViewport viewport,
                                        VkRect2D scissor) {
-    VkDevice device = mVulkanContext.GetDevice();
+
+    VkImage swapImage = mSwapchain.GetImages()[index];
+    VkImageView depthImage = mSwapchain.GetDepthView();
+    VkImageView swapView = mSwapchain.GetImageViews()[index];
+
+    VkDevice device = mContext.device;
 
     // Wait for GPU to finish with this frame
     vkWaitForFences(device, 1, &mFrameFences[index], VK_TRUE, UINT64_MAX);
     vkResetFences(device, 1, &mFrameFences[index]);
 
-    VkCommandBuffer commandBuffer = mVulkanContext.GetCommandBuffer(index);
+    VkCommandBuffer commandBuffer = mSwapchain.GetCommandBuffer(index);
     vkResetCommandBuffer(commandBuffer, 0);
 
-    VkClearValue clearColor{};
-    clearColor.color = {0.1f, 0.1f, 0.1f, 0.0f};
-    VkRenderPassBeginInfo renderPassInfo{};
-    renderPassInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-    renderPassInfo.renderPass = mVulkanContext.GetRenderPass();
-    renderPassInfo.renderArea.offset = {0, 0};
-    renderPassInfo.renderArea.extent = mVulkanContext.GetSwapchainExtent();
-    renderPassInfo.clearValueCount = 1;
-    renderPassInfo.pClearValues = &clearColor;
-    renderPassInfo.framebuffer = mVulkanContext.GetFramebuffer(index);
+    VkRenderingAttachmentInfo color{
+        VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+    color.imageView = mSwapchain.GetImageViews()[index];
+    color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    color.clearValue = {{0.f, 0.f, 0.f, 1.f}};
+
+    VkRenderingAttachmentInfo depth{
+        VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
+    depth.imageView = mSwapchain.GetDepthView();
+    depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+    depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    depth.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    depth.clearValue.depthStencil = {1.f, 0};
+
+    VkRenderingInfo info{VK_STRUCTURE_TYPE_RENDERING_INFO};
+    info.renderArea = {{0, 0}, mSwapchain.GetExtent()};
+    info.layerCount = 1;
+    info.colorAttachmentCount = 1;
+    info.pColorAttachments = &color;
+    info.pDepthAttachment = &depth;
+
     VkCommandBufferBeginInfo beginInfo{};
     beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     beginInfo.flags = 0;
@@ -177,15 +218,39 @@ void CVulkanRendering::BeginRenderPass(uint32_t index, VkViewport viewport,
         LOG_ERROR("Failed to begin recording command buffer number {}!", index);
     }
 
-    vkCmdBeginRenderPass(commandBuffer, &renderPassInfo,
-                         VK_SUBPASS_CONTENTS_INLINE);
+    transitionImage(commandBuffer, swapImage, VK_IMAGE_LAYOUT_UNDEFINED,
+                    VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                    VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, 0,
+                    VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                    VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+
+    // (B) depth: UNDEFINED -> DEPTH_ATTACHMENT_OPTIMAL
+    // transitionImage(commandBuffer, depthImage, VK_IMAGE_LAYOUT_UNDEFINED,
+    //                 VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+    //                 VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+    //                     VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+    //                 0,
+    //                 VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+    //                     VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+    //                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+    //                 VK_IMAGE_ASPECT_DEPTH_BIT);
+
+    vkCmdBeginRendering(commandBuffer, &info);
     vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
     vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
 }
 
 void CVulkanRendering::EndRenderPass(uint32_t index) {
-    VkCommandBuffer commandBuffer = mVulkanContext.GetCommandBuffer(index);
-    vkCmdEndRenderPass(commandBuffer);
+    VkCommandBuffer commandBuffer = mSwapchain.GetCommandBuffer(index);
+
+    vkCmdEndRendering(commandBuffer);
+
+    transitionImage(commandBuffer, mSwapchain.GetImages()[index],
+                    VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                    VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+                    VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                    VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                    VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
 
     if (vkEndCommandBuffer(commandBuffer) != VK_SUCCESS) {
         LOG_ERROR("Failed to record command buffer number {}!", index);

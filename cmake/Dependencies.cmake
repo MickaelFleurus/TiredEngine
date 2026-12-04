@@ -10,7 +10,7 @@ include(glm)
 include(MagicEnum)
 include(GoogleTest)
 include(nlohmann)
-include(freetype)
+include(Freetype)
 include(msdfgen)
 include(msdf-atlas-gen)
 include(CompileShaders)
@@ -18,10 +18,14 @@ include(AssetsCopy)
 include(Vulkan)
 include(SPIRV-Reflect)
 include(yaml-cpp)
+include(VMA)
+include(fastgltf)
+include(ImGuizmo)
 
 function(setup_dependencies)
     # Base dependencies first (no external deps)
     setup_vulkan()
+    setup_vma()
     setup_spirv_reflect()
     setup_zlib()
     setup_pnglib() 
@@ -31,6 +35,7 @@ function(setup_dependencies)
     setup_nlohmann_json()
     setup_gtest()
     setup_yaml_cpp()
+    setup_fastgltf()
     
     # Libraries that depend on base libraries
     setup_freetype()    # depends on zlib, brotli
@@ -41,6 +46,7 @@ function(setup_dependencies)
     
     # Libraries that depend on SDL/graphics
     setup_imgui()       # depends on SDL3
+    setup_imguizmo()
     
     # Font/text libraries that depend on FreeType
     setup_msdfgen()     # depends on FreeType
