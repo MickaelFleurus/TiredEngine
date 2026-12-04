@@ -1,5 +1,6 @@
 #pragma once
 #include <cstddef>
+#include <optional>
 #include <string>
 
 #include <glm/vec4.hpp>
@@ -7,6 +8,7 @@
 #include "engine/component/ComponentManager2.h"
 #include "engine/core/DataTypes.h"
 #include "engine/core/Entity.h"
+#include "engine/core/Sprite.h"
 #include "engine/utils/ComponentParserRegistry.h"
 #include "engine/utils/ComponentUtils.h"
 #include "engine/utils/Logger.h"
@@ -32,6 +34,17 @@ struct SSprite {
     glm::vec2 size{};
     glm::vec2 anchor{0.0f};
     bool maintainAspectRatio{false};
+};
+
+struct SSpriteAnimator {
+    CStringId animation;
+    CStringId clip;
+    float speed{1.0f};
+    bool playing{true};
+    bool finished{false};
+    float time{0.0f};
+    std::size_t frame{0};
+    std::optional<Core::SSpriteRendering> current;
 };
 
 struct SHierarchy {
@@ -75,6 +88,16 @@ static ComponentRegistrar RegisterSprite(
             Utils::ParseArray4<float>(j, "color").value_or(glm::vec4{1.0f});
         sprite.anchor =
             Utils::ParseArray2<float>(j, "anchor").value_or(glm::vec2{1.0f});
+    });
+
+static ComponentRegistrar RegisterSpriteAnimator(
+    "SpriteAnimator",
+    [](Component::CManager& manager, Core::SEntity e, const nlohmann::json& j) {
+        auto& animator = manager.Emplace<SSpriteAnimator>(e);
+        animator.animation = CStringId{j.value("animation", std::string{})};
+        animator.clip = CStringId{j.value("clip", std::string{})};
+        animator.speed = j.value("speed", 1.0f);
+        animator.playing = j.value("playing", true);
     });
 
 static ComponentRegistrar RegisterText("Text", [](Component::CManager& manager,

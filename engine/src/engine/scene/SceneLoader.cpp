@@ -89,6 +89,7 @@ bool CSceneLoader::SaveCurrentScene() const {
 
     auto& sprites = mComponentManager.GetPool<Component::SSprite>();
     auto& texts = mComponentManager.GetPool<Component::SText>();
+    auto& animators = mComponentManager.GetPool<Component::SSpriteAnimator>();
 
     for (const auto& entity : entities) {
         nlohmann::json entityData = nlohmann::json::object();
@@ -140,6 +141,17 @@ bool CSceneLoader::SaveCurrentScene() const {
                  {value.color.r, value.color.g, value.color.b, value.color.a}}};
         } else {
             components.erase("SpriteRenderer");
+        }
+
+        if (animators.Has(entity)) {
+            const auto& value = animators.Get(entity);
+            components["SpriteAnimator"] = {
+                {"animation", value.animation.GetName()},
+                {"clip", value.clip.GetName()},
+                {"speed", value.speed},
+                {"playing", value.playing || value.finished}};
+        } else {
+            components.erase("SpriteAnimator");
         }
 
         if (texts.Has(entity)) {

@@ -2,6 +2,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "engine/core/SpriteAnimationSystem.h"
 #include "engine/core/TransformSystem.h"
 #include "engine/renderer/Window.h"
 #include "engine/scene/AbstractScene.h"
@@ -82,6 +83,8 @@ bool CEngineLoop::Run() {
         if (mCurrentScene) {
             mCurrentScene->Update(deltaTime);
         }
+        UpdateSpriteAnimations(mComponentManager, mSpriteManager.GetAnimations(),
+                               deltaTime);
         UpdateWorldTransforms(mEntityManager, mComponentManager);
         mUiRenderer.Prepare();
         mUiRenderer.Update();
