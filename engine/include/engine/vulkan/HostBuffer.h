@@ -65,7 +65,7 @@ public:
     template <typename T>
     bool UpdateData(const std::vector<T>& data,
                     const Utils::SBufferRange& range) {
-        if (mBuffer.GetMemoryBlocks().Contains(range)) {
+        if (!mBuffer.GetMemoryBlocks().Contains(range)) {
             LOG_FATAL("UpdateData: range does not belong to this buffer!");
             return false;
         }
