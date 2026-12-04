@@ -1,6 +1,7 @@
 #include "engine/utils/Logger.h"
 
 #include <array>
+#include <cstdlib>
 #include <ctime>
 #include <filesystem>
 
@@ -66,9 +67,6 @@ void Logger::Flush() {
 void Logger::WriteAsync(LogLevel level, const std::string& msg,
                         const std::source_location& loc) {
 
-    if (!s_Running.load(std::memory_order_acquire)) {
-        return;
-    }
     LogMessage message;
     message.level = level;
     message.text = msg;
@@ -76,7 +74,19 @@ void Logger::WriteAsync(LogLevel level, const std::string& msg,
     message.line = loc.line();
     message.timestamp = std::chrono::system_clock::now();
 
-    Enqueue(std::move(message));
+    if (!s_Running.load(std::memory_order_acquire)) {
+        // Not initialized (or shut down): print directly instead of dropping.
+        FlushMessage(message);
+    } else {
+        Enqueue(std::move(message));
+    }
+
+    if (level == LogLevel::Fatal) {
+        // Stop here, after everything queued so far has been written. The
+        // caller must not keep running on whatever state caused the error.
+        Shutdown();
+        std::abort();
+    }
 }
 
 void Logger::Enqueue(LogMessage&& message) {
@@ -128,9 +138,6 @@ void Logger::FlushMessage(const LogMessage& msg) {
     if (s_File.is_open()) {
         s_File << line << '\n';
         s_File.flush();
-    }
-    if (msg.level == LogLevel::Fatal) {
-        throw std::runtime_error(msg.text);
     }
 }
 } // namespace Utils
