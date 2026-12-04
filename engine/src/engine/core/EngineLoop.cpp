@@ -50,12 +50,17 @@ bool CEngineLoop::Run() {
     mSpriteManager.Load();
     while (mInputs.Poll()) {
         auto currentTime = std::chrono::high_resolution_clock::now();
-        float deltaTime = std::chrono::duration_cast<std::chrono::seconds>(
-                              currentTime - mLastFrameTime)
-                              .count();
+        // duration<float> keeps the fraction: duration_cast<seconds> rounded
+        // every frame down to 0.
+        const float deltaTime =
+            std::chrono::duration<float>(currentTime - mLastFrameTime).count();
         mLastFrameTime = currentTime;
 
         mInputHandler.Update();
+        GameLoop(deltaTime);
+        if (mCurrentScene) {
+            mCurrentScene->Update(deltaTime);
+        }
         mUiRenderer.Prepare();
         mUiRenderer.Update();
 
