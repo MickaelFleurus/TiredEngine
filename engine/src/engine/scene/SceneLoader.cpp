@@ -5,7 +5,7 @@
 #include <system_error>
 
 #include "engine/component/TransformComponent.h"
-#include "engine/component/UIComponents.h"
+#include "engine/component/UiComponents.h"
 #include "engine/core/EngineLoop.h"
 #include "engine/core/EntityManager.h"
 #include "engine/scene/SceneDocumentParser.h"

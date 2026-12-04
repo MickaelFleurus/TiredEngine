@@ -1,4 +1,4 @@
-#include "engine/renderer/UIRenderer.h"
+#include "engine/renderer/UiRenderer.h"
 
 #include <filesystem>
 
@@ -6,8 +6,8 @@
 #include "engine/component/ComponentPool.h"
 #include "engine/component/ComponentView.h"
 #include "engine/component/TransformComponent.h"
-#include "engine/component/UIComponents.h"
-#include "engine/core/CameraUI.h"
+#include "engine/component/UiComponents.h"
+#include "engine/core/CameraUi.h"
 #include "engine/core/EntityManager.h"
 #include "engine/font/FontHandler.h"
 #include "engine/font/Police.h"

@@ -2,7 +2,7 @@
 
 #include "engine/core/DataTypes.h"
 #include "engine/vulkan/Constants.h"
-#include "engine/vulkan/GPUBuffer.h"
+#include "engine/vulkan/GpuBuffer.h"
 #include "engine/vulkan/VulkanContext.h"
 
 namespace {

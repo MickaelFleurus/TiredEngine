@@ -6,7 +6,7 @@
 #include <vulkan/vulkan.h>
 
 #include "engine/utils/Logger.h"
-#include "engine/vulkan/GPUBuffer.h"
+#include "engine/vulkan/GpuBuffer.h"
 #include "engine/vulkan/StagingBuffer.h"
 
 namespace Vulkan {

@@ -2,7 +2,7 @@
 
 #include <vulkan/vulkan.h>
 
-#include "engine/vulkan/GPUBuffer.h"
+#include "engine/vulkan/GpuBuffer.h"
 
 namespace Vulkan {
 

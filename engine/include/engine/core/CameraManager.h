@@ -1,7 +1,7 @@
 #pragma once
 
 #include "engine/core/Camera3D.h"
-#include "engine/core/CameraUI.h"
+#include "engine/core/CameraUi.h"
 
 namespace Utils {
 class CFileHandler;

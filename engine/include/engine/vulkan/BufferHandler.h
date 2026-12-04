@@ -5,7 +5,7 @@
 #include <vector>
 
 #include "engine/vulkan/DeviceBuffer.h"
-#include "engine/vulkan/GPUBuffer.h"
+#include "engine/vulkan/GpuBuffer.h"
 #include "engine/vulkan/HostBuffer.h"
 #include "engine/vulkan/IndirectDrawBuffers.h"
 #include "engine/vulkan/StagingBuffer.h"

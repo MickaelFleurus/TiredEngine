@@ -1,4 +1,4 @@
-#include "engine/vulkan/GPUBuffer.h"
+#include "engine/vulkan/GpuBuffer.h"
 
 #include "engine/utils/Logger.h"
 #include "engine/vulkan/VulkanContext.h"
