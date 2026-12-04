@@ -21,6 +21,8 @@ public:
     const CStringId& GetName(SEntity entity) const;
 
     void Destroy(SEntity e);
+    // Destroys every entity.
+    void Clear();
 
     bool IsAlive(SEntity e) const;
 

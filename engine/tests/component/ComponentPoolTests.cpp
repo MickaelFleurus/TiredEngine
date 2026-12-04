@@ -78,3 +78,22 @@ TEST(ComponentPoolTests, UpdateListenersOutliveTheRegistrationCall) {
 }
 
 } // namespace
+
+namespace {
+
+TEST(EntityManagerTests, ClearDestroysEntitiesAndTheirComponents) {
+    Component::CManager components;
+    Core::CEntityManager entities(components);
+    const auto a = entities.Create(CStringId{"A"});
+    entities.Create(CStringId{"B"});
+
+    entities.Clear();
+    EXPECT_TRUE(entities.GetEntities().empty());
+    EXPECT_FALSE(entities.IsAlive(a));
+    EXPECT_EQ(components.GetPool<Component::SLocalTransform>().Size(), 0u);
+    // Names are free again.
+    entities.Create(CStringId{"A"});
+    EXPECT_TRUE(entities.GetEntity(CStringId{"A"}).has_value());
+}
+
+} // namespace

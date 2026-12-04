@@ -71,6 +71,12 @@ void CEntityManager::Destroy(SEntity e) {
     mFreeIndices.push_back(e.id);
 }
 
+void CEntityManager::Clear() {
+    for (const auto entity : GetEntities()) {
+        Destroy(entity);
+    }
+}
+
 bool CEntityManager::IsAlive(SEntity e) const {
     return e.id < mEntityGeneration.size() &&
            mEntityGeneration[e.id] == e.generation;
