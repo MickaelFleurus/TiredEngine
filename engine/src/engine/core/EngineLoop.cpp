@@ -2,6 +2,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "engine/core/TransformSystem.h"
 #include "engine/renderer/Window.h"
 #include "engine/scene/AbstractScene.h"
 #include "engine/system/System.h"
@@ -81,6 +82,7 @@ bool CEngineLoop::Run() {
         if (mCurrentScene) {
             mCurrentScene->Update(deltaTime);
         }
+        UpdateWorldTransforms(mEntityManager, mComponentManager);
         mUiRenderer.Prepare();
         mUiRenderer.Update();
 #ifdef EDITOR_MODE

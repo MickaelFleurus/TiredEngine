@@ -17,7 +17,9 @@ struct SLocalTransform {
 };
 
 struct SWorldTransform {
-    glm::mat4 matrice{glm::identity<glm::mat4>()};
+    glm::vec3 position{};
+    glm::quat rotation{glm::identity<glm::quat>()};
+    glm::vec3 scale{1.0f, 1.0f, 1.0f};
 };
 
 static ComponentRegistrar RegisterTransform(

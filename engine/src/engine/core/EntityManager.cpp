@@ -35,9 +35,9 @@ SEntity CEntityManager::Create(CStringId name) {
     auto& localTransformPool =
         mComponentManager.GetPool<Component::SLocalTransform>();
     localTransformPool.Create(entity);
-    auto& worldMatricePool =
+    auto& worldTransformPool =
         mComponentManager.GetPool<Component::SWorldTransform>();
-    worldMatricePool.Create(entity);
+    worldTransformPool.Create(entity);
     return entity;
 }
 

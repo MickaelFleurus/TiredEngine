@@ -40,10 +40,10 @@ float twistAngleZ(const glm::quat& q) {
 }
 
 struct S2DTransform {
-    S2DTransform(const Component::SLocalTransform& local)
-        : position{local.position.x, local.position.y}
-        , scale{local.scale.x, local.scale.y}
-        , rotation(twistAngleZ(local.rotation)) {
+    S2DTransform(const Component::SWorldTransform& world)
+        : position{world.position.x, world.position.y}
+        , scale{world.scale.x, world.scale.y}
+        , rotation(twistAngleZ(world.rotation)) {
     }
 
     glm::vec2 position;
@@ -197,13 +197,14 @@ void CUiRenderer::Prepare() {
     mKeyedQuads.clear();
     Component::CView textView{
         mComponentManager
-            .GetPools<Component::SLocalTransform, Component::SText>()};
+            .GetPools<Component::SWorldTransform, Component::SText>()};
     for (auto it = textView.begin(); it != textView.end(); ++it) {
         auto& text = it.Get<Component::SText>();
-        auto& transform = it.Get<Component::SLocalTransform>();
+        auto& transform = it.Get<Component::SWorldTransform>();
         it.Update<Component::SText>([&](auto& t) {
             t.cachedGlyphs = BuildScreenText(
-                text.content, transform.position, text.fontSize, text.color,
+                text.content, transform.position,
+                text.fontSize * transform.scale.y, text.color,
                 mFontHandler.GetPolice(text.fontName));
             t.dirty = false;
         });
@@ -214,10 +215,10 @@ void CUiRenderer::Prepare() {
 
     Component::CView spriteView{
         mComponentManager
-            .GetPools<Component::SLocalTransform, Component::SSprite>()};
+            .GetPools<Component::SWorldTransform, Component::SSprite>()};
     for (auto it = spriteView.begin(); it != spriteView.end(); ++it) {
         auto& sprite = it.Get<Component::SSprite>();
-        auto& xform = it.Get<Component::SLocalTransform>();
+        auto& xform = it.Get<Component::SWorldTransform>();
         const auto instance =
             BuildSpriteQuad(sprite, xform, mSpriteManager, mTextureManager);
         if (instance) {
