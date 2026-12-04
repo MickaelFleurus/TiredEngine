@@ -3,16 +3,17 @@
 #include <cstdint>
 #include <limits>
 
-#include "engine/utils/StringId.h"
-
 namespace Core {
+
+// A handle to an entity. `generation` changes every time the id is reused, so
+// a stale handle never matches a newer entity.
 struct SEntity {
-    CStringId name;
-    uint32_t id;
-    uint32_t generation;
+    uint32_t id = std::numeric_limits<uint32_t>::max();
+    uint32_t generation = std::numeric_limits<uint32_t>::max();
+
+    bool operator==(const SEntity&) const = default;
 };
 
-constexpr SEntity kNullEntity{CStringId{},
-                              std::numeric_limits<uint32_t>().max(),
-                              std::numeric_limits<uint32_t>().max()};
+constexpr SEntity kNullEntity{};
+
 } // namespace Core

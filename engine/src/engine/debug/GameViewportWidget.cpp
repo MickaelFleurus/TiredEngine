@@ -1,87 +1,55 @@
 #include "engine/debug/GameViewportWidget.h"
 
 #include <algorithm>
-#include <cstdint>
 
 #include <imgui.h>
 #include <imgui_impl_vulkan.h>
 
-#include "engine/vulkan/ViewportTarget.h"
+#include "engine/vulkan/RenderTarget.h"
 
 namespace Debug {
-CGameViewportWidget::CGameViewportWidget(Vulkan::CViewportTarget& target)
-    : mTarget(target) {
-    SetVisible(true);
-}
 
 CGameViewportWidget::~CGameViewportWidget() {
-    if (mDescriptorSet != VK_NULL_HANDLE) {
-        ImGui_ImplVulkan_RemoveTexture(mDescriptorSet);
+    if (mDescriptor != VK_NULL_HANDLE) {
+        ImGui_ImplVulkan_RemoveTexture(mDescriptor);
     }
 }
 
 void CGameViewportWidget::Render() {
-    if (!ImGui::Begin("Game View", &mVisible)) {
+    if (!ImGui::Begin(GetName(), &mVisible)) {
         ImGui::End();
         return;
     }
 
-    const VkImageView imageView = mTarget.GetImageView();
-    if (imageView != mImageView) {
-        if (mDescriptorSet != VK_NULL_HANDLE) {
-            ImGui_ImplVulkan_RemoveTexture(mDescriptorSet);
-            mDescriptorSet = VK_NULL_HANDLE;
+    // The view changes when the target is resized.
+    if (mTarget.GetImageView() != mView) {
+        if (mDescriptor != VK_NULL_HANDLE) {
+            ImGui_ImplVulkan_RemoveTexture(mDescriptor);
         }
-        mImageView = imageView;
-        if (mImageView != VK_NULL_HANDLE) {
-            mDescriptorSet = ImGui_ImplVulkan_AddTexture(
-                mImageView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-        }
+        mView = mTarget.GetImageView();
+        mDescriptor = ImGui_ImplVulkan_AddTexture(
+            mView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
 
     const ImVec2 available = ImGui::GetContentRegionAvail();
-    const ImGuiIO& io = ImGui::GetIO();
-    const auto targetExtent = mTarget.GetExtent();
-    if (available.x > 0.0f && available.y > 0.0f && targetExtent.width > 0 &&
-        targetExtent.height > 0) {
-        const float aspect = static_cast<float>(targetExtent.width) /
-                             static_cast<float>(targetExtent.height);
-        const float scale = std::min(available.x / targetExtent.width,
-                                     available.y / targetExtent.height);
-        const ImVec2 imageSize{targetExtent.width * scale,
-                               targetExtent.height * scale};
+    const VkExtent2D extent = mTarget.GetExtent();
+    if (available.x > 0.0f && available.y > 0.0f) {
+        // Letterbox the current image into the available space...
+        const float scale =
+            std::min(available.x / extent.width, available.y / extent.height);
+        const ImVec2 size{extent.width * scale, extent.height * scale};
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() +
-                             (available.x - imageSize.x) * 0.5f);
-        if (mDescriptorSet != VK_NULL_HANDLE) {
-            const auto textureId = static_cast<ImTextureID>(
-                reinterpret_cast<uintptr_t>(mDescriptorSet));
-            ImGui::Image(textureId, imageSize);
-        }
+                             (available.x - size.x) * 0.5f);
+        ImGui::Image(reinterpret_cast<ImTextureID>(mDescriptor), size);
 
-        const float scaleX = std::max(io.DisplayFramebufferScale.x, 1.0f);
-        const float scaleY = std::max(io.DisplayFramebufferScale.y, 1.0f);
-        const auto requestedWidth =
-            static_cast<uint32_t>(std::max(1.0f, available.x * scaleX));
-        const auto requestedHeight =
-            static_cast<uint32_t>(std::max(1.0f, available.y * scaleY));
-        const float targetAspect =
-            static_cast<float>(targetExtent.width) / targetExtent.height;
-        uint32_t renderWidth = requestedWidth;
-        uint32_t renderHeight = requestedHeight;
-        if (static_cast<float>(requestedWidth) / requestedHeight >
-            targetAspect) {
-            renderWidth = static_cast<uint32_t>(requestedHeight * targetAspect);
-        } else {
-            renderHeight = static_cast<uint32_t>(requestedWidth / targetAspect);
-        }
-        mTarget.RequestResize(renderWidth, renderHeight);
-        ImGui::TextDisabled("%u x %u  |  %.2f:1", targetExtent.width,
-                            targetExtent.height, aspect);
+        // ...and render at the window's pixel size from the next frame on.
+        const ImVec2 pixelScale = ImGui::GetIO().DisplayFramebufferScale;
+        mTarget.RequestResize(
+            {static_cast<uint32_t>(available.x * std::max(pixelScale.x, 1.0f)),
+             static_cast<uint32_t>(available.y *
+                                   std::max(pixelScale.y, 1.0f))});
     }
     ImGui::End();
 }
 
-const char* CGameViewportWidget::GetName() const {
-    return "Game View";
-}
 } // namespace Debug

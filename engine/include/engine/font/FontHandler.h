@@ -1,55 +1,38 @@
 #pragma once
 
-#include <expected>
+#include <filesystem>
 #include <string>
-#include <unordered_map>
+#include <vector>
 
 #include "engine/font/Police.h"
 
-namespace Utils {
-class CFileHandler;
-} // namespace Utils
-
-namespace Thread {
-class CPool;
-} // namespace Thread
-
-namespace Material {
-class CMaterialManager;
-}
-
 namespace Renderer {
 class CTextureManager;
-} // namespace Renderer
-
-namespace msdfgen {
-class FreetypeHandle;
 }
-struct SAsset;
-class CAssetParser;
 
 namespace Font {
+
 class CFontHandler {
 public:
-    CFontHandler(Utils::CFileHandler& fileHandler, Thread::CPool& threadPool,
-                 CAssetParser& assetParser,
-                 Renderer::CTextureManager& textureManager);
-    ~CFontHandler();
+    // Baked atlases are cached in `cacheFolder` and reused while their format
+    // version matches.
+    CFontHandler(Renderer::CTextureManager& textureManager,
+                 std::filesystem::path cacheFolder);
 
-    CPolice& GetPolice(const std::string& name);
-    std::optional<std::reference_wrapper<CPolice>> GetPolice(std::size_t id);
-    void LoadAllThePolices();
-    bool LoadFont(const SAsset& fontAsset,
-                  msdfgen::FreetypeHandle* freeType = nullptr);
+    // Loads every .ttf under `folder`, baking the missing ones in parallel.
+    void LoadFonts(const std::filesystem::path& folder);
+
+    // Returns the font named `name` (file name without extension), the first
+    // loaded font if there is no such font, or nullptr if none is loaded.
+    const CPolice* GetPolice(const std::string& name) const;
+    const std::vector<CPolice>& GetPolices() const {
+        return mPolices;
+    }
 
 private:
-    void LoadPolice(const std::string& name);
-    std::vector<CPolice> mPolices;
-    std::unordered_map<std::string, std::size_t> mPoliceNameToIndex;
-
-    Utils::CFileHandler& mFileHandler;
-    Thread::CPool& mThreadPool;
-    CAssetParser& mAssetParser;
     Renderer::CTextureManager& mTextureManager;
+    std::filesystem::path mCacheFolder;
+    std::vector<CPolice> mPolices;
 };
+
 } // namespace Font

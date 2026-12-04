@@ -1,49 +1,33 @@
 #pragma once
+
+#include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
-#include <unordered_map>
-#include <vector>
 
 #include "engine/core/Sprite.h"
-#include "engine/utils/StringId.h"
-
-namespace Utils {
-class CFileHandler;
-}
-
-class CAssetParser;
 
 namespace Renderer {
 class CTextureManager;
 
+// Loads the sprite atlases produced by TiredPacker. Sprites are named
+// "<atlas>/<sprite file>", e.g. "paddles/Hearts.png".
 class CSpriteManager {
 public:
-    struct SLoadedSprite {
-        std::string atlasName;
-        std::string spriteName;
-        Core::SSpriteRendering rendering;
-    };
+    explicit CSpriteManager(CTextureManager& textureManager);
 
-    using AtlasContainer = std::unordered_map<
-        CStringId,
-        std::unordered_map<CStringId, Core::SSpriteRendering, CStringIdHash>,
-        CStringIdHash>;
-    CSpriteManager(const CAssetParser& assetParser,
-                   const Utils::CFileHandler& fileHandler,
-                   Renderer::CTextureManager& textureManager);
-    ~CSpriteManager();
-
-    void Load();
+    // Loads every atlas metadata file (*.json) found in `folder`.
+    void LoadAtlases(const std::filesystem::path& folder);
 
     std::optional<Core::SSpriteRendering>
     GetSpriteInfo(const std::string& spriteName) const;
-    std::vector<SLoadedSprite> GetLoadedSprites() const;
+    // Sorted by name.
+    const std::map<std::string, Core::SSpriteRendering>& GetSprites() const {
+        return mSprites;
+    }
 
 private:
-    const CAssetParser& mAssetParser;
-    const Utils::CFileHandler& mFileHandler;
-    Renderer::CTextureManager& mTextureManager;
-
-    AtlasContainer mAtlases;
+    CTextureManager& mTextureManager;
+    std::map<std::string, Core::SSpriteRendering> mSprites;
 };
 } // namespace Renderer

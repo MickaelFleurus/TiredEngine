@@ -2,24 +2,30 @@
 
 #include <vulkan/vulkan.h>
 
-#include "engine/debug/IOverlordItem.h"
+#include "engine/debug/Widget.h"
 
 namespace Vulkan {
-class CViewportTarget;
+class CRenderTarget;
 }
 
 namespace Debug {
-class CGameViewportWidget : public IOverlordItem {
+
+// Shows the game's render target and resizes it to fit the window.
+class CGameViewportWidget : public IWidget {
 public:
-    explicit CGameViewportWidget(Vulkan::CViewportTarget& target);
+    explicit CGameViewportWidget(Vulkan::CRenderTarget& target)
+        : mTarget(target) {
+    }
     ~CGameViewportWidget() override;
 
+    const char* GetName() const override {
+        return "Game View";
+    }
     void Render() override;
-    const char* GetName() const override;
 
 private:
-    Vulkan::CViewportTarget& mTarget;
-    VkImageView mImageView = VK_NULL_HANDLE;
-    VkDescriptorSet mDescriptorSet = VK_NULL_HANDLE;
+    Vulkan::CRenderTarget& mTarget;
+    VkImageView mView = VK_NULL_HANDLE;
+    VkDescriptorSet mDescriptor = VK_NULL_HANDLE;
 };
 } // namespace Debug

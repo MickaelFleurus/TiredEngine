@@ -1,120 +1,72 @@
 #include "engine/debug/SceneHierarchy.h"
 
 #include <algorithm>
-#include <string>
-#include <unordered_map>
-#include <utility>
+#include <cstring>
+#include <unordered_set>
 
 #include <glm/gtc/quaternion.hpp>
 #include <imgui.h>
 #include <imgui_stdlib.h>
 
-#include "engine/component/ComponentManager2.h"
-#include "engine/component/TransformComponent.h"
-#include "engine/component/UIComponents.h"
+#include "engine/component/ComponentManager.h"
+#include "engine/component/Components.h"
 #include "engine/core/EntityManager.h"
 #include "engine/scene/SceneLoader.h"
+#include "engine/utils/Paths.h"
+
+namespace {
+constexpr const char* kEntityPayload = "ENTITY";
+constexpr const char* kRenamePopup = "Rename Entity";
+} // namespace
 
 namespace Debug {
-CSceneHierarchy::CSceneHierarchy(Core::CEntityManager& entityManager,
-                                 Component::CManager& componentManager,
-                                 SEntitySelection& selection,
-                                 Scene::CSceneLoader& sceneLoader)
-    : mEntityManager(entityManager)
-    , mComponentManager(componentManager)
-    , mSelection(selection)
-    , mSceneLoader(sceneLoader) {
-    SetVisible(true);
+
+// --- Scene hierarchy --------------------------------------------------------
+
+CSceneHierarchy::CSceneHierarchy(Core::CEntityManager& entities,
+                                 Component::CManager& components,
+                                 SEntitySelection& selection)
+    : mEntities(entities), mComponents(components), mSelection(selection) {
+}
+
+std::optional<Core::SEntity> CSceneHierarchy::GetParent(Core::SEntity entity) {
+    const auto* hierarchy = mComponents.TryGet<Component::SHierarchy>(entity);
+    if (hierarchy && mEntities.IsAlive(hierarchy->parent)) {
+        return hierarchy->parent;
+    }
+    return std::nullopt;
+}
+
+std::vector<Core::SEntity> CSceneHierarchy::GetChildren(Core::SEntity entity) {
+    std::vector<Core::SEntity> children;
+    for (const auto candidate : mFrameEntities) {
+        if (GetParent(candidate) == entity) {
+            children.push_back(candidate);
+        }
+    }
+    return children;
 }
 
 void CSceneHierarchy::Render() {
-    if (!ImGui::Begin("Scene Hierarchy", &mVisible)) {
+    if (!ImGui::Begin(GetName(), &mVisible)) {
         ImGui::End();
         return;
     }
 
-    auto entities = mEntityManager.GetEntities();
-    std::ranges::sort(entities, {}, [](const Core::SEntity& entity) {
-        return entity.name.GetName();
+    mFrameEntities = mEntities.GetEntities();
+    std::ranges::sort(mFrameEntities, {}, [this](Core::SEntity entity) {
+        return mEntities.GetName(entity);
     });
 
     if (ImGui::Button("+ Entity")) {
         CreateEntity(std::nullopt);
     }
-    ImGui::SameLine();
-    if (ImGui::Button("Save Scene")) {
-        mSaveSucceeded = mSceneLoader.SaveCurrentScene();
-        mSaveMessage = mSaveSucceeded ? "Scene saved" : "Failed to save scene";
-    }
-    if (!mSaveMessage.empty()) {
-        ImGui::SameLine();
-        ImGui::TextColored(mSaveSucceeded ? ImVec4(0.4f, 0.9f, 0.5f, 1.0f)
-                                          : ImVec4(1.0f, 0.35f, 0.3f, 1.0f),
-                           "%s", mSaveMessage.c_str());
-    }
-    ImGui::Button("Drop here to make a root", ImVec2(-1.0f, 24.0f));
-    if (ImGui::BeginDragDropTarget()) {
-        if (const ImGuiPayload* payload =
-                ImGui::AcceptDragDropPayload("ENTITY_NODE")) {
-            if (payload->DataSize == sizeof(SEntityPayload)) {
-                const auto* source =
-                    static_cast<const SEntityPayload*>(payload->Data);
-                const auto found = std::ranges::find_if(
-                    entities, [source](const Core::SEntity& candidate) {
-                        return candidate.id == source->id &&
-                               candidate.generation == source->generation;
-                    });
-                if (found != entities.end()) {
-                    ReparentEntity(*found, std::nullopt);
-                }
-            }
-        }
-        ImGui::EndDragDropTarget();
-    }
+    ImGui::Button("Drop here to make a root", ImVec2(-1.0f, 0.0f));
+    AcceptEntityDrop(std::nullopt);
 
-    std::unordered_set<uint32_t> visited;
-    auto& hierarchyPool = mComponentManager.GetPool<Component::SHierarchy>();
-
-    for (const auto& entity : entities) {
-        bool hasParent = false;
-        if (hierarchyPool.Has(entity)) {
-            const auto& hierarchy = hierarchyPool.Get(entity);
-            const auto parent = mEntityManager.GetEntity(hierarchy.parent);
-            hasParent = parent.has_value() && mEntityManager.IsAlive(*parent);
-        }
-        if (!hasParent) {
-            RenderEntityNode(entity, entities, visited);
-        }
-    }
-
-    for (const auto& entity : entities) {
-        if (visited.contains(entity.id) || !hierarchyPool.Has(entity)) {
-            continue;
-        }
-
-        std::vector<Core::SEntity> ancestry;
-        std::unordered_map<uint32_t, std::size_t> ancestryIndices;
-        auto current = std::optional<Core::SEntity>{entity};
-        while (current && hierarchyPool.Has(*current)) {
-            const auto [it, inserted] =
-                ancestryIndices.emplace(current->id, ancestry.size());
-            if (!inserted) {
-                const auto cycleBegin = it->second;
-                const auto cycleRoot = std::ranges::min_element(
-                    ancestry.begin() + static_cast<std::ptrdiff_t>(cycleBegin),
-                    ancestry.end(), {}, &Core::SEntity::id);
-                if (cycleRoot != ancestry.end() && cycleRoot->id == entity.id) {
-                    RenderEntityNode(entity, entities, visited);
-                }
-                break;
-            }
-
-            ancestry.push_back(*current);
-            const auto& hierarchy = hierarchyPool.Get(*current);
-            if (hierarchy.parent.GetName().empty()) {
-                break;
-            }
-            current = mEntityManager.GetEntity(hierarchy.parent);
+    for (const auto entity : mFrameEntities) {
+        if (!GetParent(entity)) {
+            RenderNode(entity);
         }
     }
 
@@ -126,154 +78,114 @@ void CSceneHierarchy::Render() {
         }
         ImGui::EndPopup();
     }
-    RenderRenameModal();
+    RenderRenamePopup();
     ImGui::End();
+
+    // Deferred so the tree is never drawn half-destroyed.
+    if (mPendingDestroy) {
+        DestroyRecursive(*mPendingDestroy);
+        mPendingDestroy.reset();
+    }
 }
 
-void CSceneHierarchy::RenderEntityNode(
-    Core::SEntity entity, const std::vector<Core::SEntity>& entities,
-    std::unordered_set<uint32_t>& visited) {
-    if (!visited.insert(entity.id).second) {
-        return;
-    }
+void CSceneHierarchy::RenderNode(Core::SEntity entity) {
+    const auto children = GetChildren(entity);
+    const std::string& name = mEntities.GetName(entity);
 
-    auto& hierarchyPool = mComponentManager.GetPool<Component::SHierarchy>();
-    std::vector<Core::SEntity> children;
-    for (const auto& candidate : entities) {
-        if (!hierarchyPool.Has(candidate)) {
-            continue;
-        }
-        const auto& hierarchy = hierarchyPool.Get(candidate);
-        if (hierarchy.parent == entity.name) {
-            children.push_back(candidate);
-        }
-    }
-
-    ImGui::PushID(static_cast<int>(entity.id));
     ImGuiTreeNodeFlags flags =
         ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
     if (children.empty()) {
-        flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
+        flags |= ImGuiTreeNodeFlags_Leaf;
     }
-    if (mSelection.entity && mSelection.entity->id == entity.id &&
-        mSelection.entity->generation == entity.generation) {
+    if (mSelection.entity == entity) {
         flags |= ImGuiTreeNodeFlags_Selected;
     }
 
-    const std::string label = entity.name.GetName();
-    const bool open = ImGui::TreeNodeEx(label.c_str(), flags);
+    ImGui::PushID(static_cast<int>(entity.id));
+    const bool open = ImGui::TreeNodeEx(name.c_str(), flags);
     if (ImGui::IsItemClicked()) {
         mSelection.entity = entity;
     }
-    if (ImGui::IsItemHovered() &&
-        ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-        mSelection.entity = entity;
-        mRenameEntity = entity;
-        mRenameBuffer = entity.name.GetName();
-        mRenameError = false;
-        mRenamePopupRequested = true;
-        mRenameNeedsFocus = true;
-    }
-
-    if (ImGui::BeginDragDropTarget()) {
-        if (const ImGuiPayload* payload =
-                ImGui::AcceptDragDropPayload("ENTITY_NODE")) {
-            if (payload->DataSize == sizeof(SEntityPayload)) {
-                const auto* source =
-                    static_cast<const SEntityPayload*>(payload->Data);
-                const auto found = std::ranges::find_if(
-                    entities, [source](const Core::SEntity& candidate) {
-                        return candidate.id == source->id &&
-                               candidate.generation == source->generation;
-                    });
-                if (found != entities.end()) {
-                    ReparentEntity(*found, entity);
-                }
-            }
-        }
-        ImGui::EndDragDropTarget();
-    }
+    const bool renameRequested =
+        ImGui::IsItemHovered() &&
+        ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
 
     if (ImGui::BeginDragDropSource()) {
-        const SEntityPayload payload{entity.id, entity.generation};
-        ImGui::SetDragDropPayload("ENTITY_NODE", &payload, sizeof(payload));
-        ImGui::TextUnformatted(label.c_str());
+        ImGui::SetDragDropPayload(kEntityPayload, &entity, sizeof(entity));
+        ImGui::TextUnformatted(name.c_str());
         ImGui::EndDragDropSource();
     }
+    AcceptEntityDrop(entity);
 
-    const bool deleted = RenderEntityContextMenu(entity);
+    bool rename = renameRequested;
+    if (ImGui::BeginPopupContextItem("EntityContext")) {
+        if (ImGui::MenuItem("Add Child Entity")) {
+            CreateEntity(entity);
+        }
+        rename |= ImGui::MenuItem("Rename");
+        ImGui::Separator();
+        if (ImGui::MenuItem("Delete")) {
+            mPendingDestroy = entity;
+        }
+        ImGui::EndPopup();
+    }
+    if (rename) {
+        mRenameTarget = entity;
+        mRenameBuffer = name;
+        mRenameFailed = false;
+        mOpenRenamePopup = true;
+    }
 
-    if (open && !children.empty()) {
-        if (!deleted) {
-            for (const auto& child : children) {
-                RenderEntityNode(child, entities, visited);
-            }
+    if (open) {
+        for (const auto child : children) {
+            RenderNode(child);
         }
         ImGui::TreePop();
     }
     ImGui::PopID();
 }
 
-bool CSceneHierarchy::RenderEntityContextMenu(Core::SEntity entity) {
-    bool deleted = false;
-    if (ImGui::BeginPopupContextItem("EntityContext")) {
-        if (ImGui::MenuItem("Add Child Entity")) {
-            CreateEntity(entity);
-        }
-        if (ImGui::MenuItem("Rename")) {
-            mRenameEntity = entity;
-            mRenameBuffer = entity.name.GetName();
-            mRenameError = false;
-            mRenamePopupRequested = true;
-            mRenameNeedsFocus = true;
-        }
-        ImGui::Separator();
-        if (ImGui::MenuItem("Delete")) {
-            DeleteEntity(entity);
-            deleted = true;
-        }
-        ImGui::EndPopup();
+void CSceneHierarchy::AcceptEntityDrop(std::optional<Core::SEntity> newParent) {
+    if (!ImGui::BeginDragDropTarget()) {
+        return;
     }
-    return deleted;
+    if (const ImGuiPayload* payload =
+            ImGui::AcceptDragDropPayload(kEntityPayload)) {
+        Core::SEntity dropped;
+        std::memcpy(&dropped, payload->Data, sizeof(dropped));
+        Reparent(dropped, newParent);
+    }
+    ImGui::EndDragDropTarget();
 }
 
-void CSceneHierarchy::RenderRenameModal() {
-    if (mRenamePopupRequested) {
-        ImGui::OpenPopup("Rename Entity");
-        mRenamePopupRequested = false;
+void CSceneHierarchy::RenderRenamePopup() {
+    if (mOpenRenamePopup) {
+        ImGui::OpenPopup(kRenamePopup);
+        mOpenRenamePopup = false;
     }
-    if (!ImGui::BeginPopupModal("Rename Entity", nullptr,
+    if (!ImGui::BeginPopupModal(kRenamePopup, nullptr,
                                 ImGuiWindowFlags_AlwaysAutoResize)) {
         return;
     }
-
-    ImGui::TextUnformatted("Entity name");
-    ImGui::SetNextItemWidth(280.0f);
-    if (mRenameNeedsFocus) {
+    if (ImGui::IsWindowAppearing()) {
         ImGui::SetKeyboardFocusHere();
-        mRenameNeedsFocus = false;
     }
     const bool submitted =
-        ImGui::InputText("##EntityName", &mRenameBuffer,
+        ImGui::InputText("##Name", &mRenameBuffer,
                          ImGuiInputTextFlags_EnterReturnsTrue |
                              ImGuiInputTextFlags_AutoSelectAll);
-    if (mRenameError) {
+    if (mRenameFailed) {
         ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.3f, 1.0f),
                            "Name is empty or already in use.");
     }
-
     if (ImGui::Button("Rename") || submitted) {
-        if (mRenameEntity && RenameEntity(*mRenameEntity, mRenameBuffer)) {
-            mRenameEntity.reset();
+        mRenameFailed = !mEntities.Rename(mRenameTarget, mRenameBuffer);
+        if (!mRenameFailed) {
             ImGui::CloseCurrentPopup();
-        } else {
-            mRenameError = true;
         }
     }
     ImGui::SameLine();
     if (ImGui::Button("Cancel")) {
-        mRenameEntity.reset();
-        mRenameError = false;
         ImGui::CloseCurrentPopup();
     }
     ImGui::EndPopup();
@@ -281,298 +193,152 @@ void CSceneHierarchy::RenderRenameModal() {
 
 Core::SEntity
 CSceneHierarchy::CreateEntity(std::optional<Core::SEntity> parent) {
-    std::string name = "Entity";
-    for (uint32_t suffix = 1;
-         mEntityManager.GetEntity(CStringId{name}).has_value(); ++suffix) {
-        name = "Entity " + std::to_string(suffix + 1);
-    }
-
-    const Core::SEntity entity = mEntityManager.Create(CStringId{name});
-    if (parent && mEntityManager.IsAlive(*parent)) {
-        auto& hierarchyPool =
-            mComponentManager.GetPool<Component::SHierarchy>();
-        auto& hierarchy = hierarchyPool.Create(entity);
-        hierarchy.parent = parent->name;
-
-        if (hierarchyPool.Has(*parent)) {
-            hierarchyPool.Update(*parent, [&](auto& parentHierarchy) {
-                parentHierarchy.children.push_back(entity.name);
-            });
-        } else {
-            auto& parentHierarchy = hierarchyPool.Create(*parent);
-            parentHierarchy.children.push_back(entity.name);
-        }
+    const auto entity = mEntities.Create("Entity");
+    if (parent) {
+        Reparent(entity, parent);
     }
     mSelection.entity = entity;
     return entity;
 }
 
-bool CSceneHierarchy::RenameEntity(Core::SEntity entity,
-                                   const std::string& name) {
-    if (!mEntityManager.Rename(entity, name)) {
-        return false;
-    }
-
-    const CStringId oldName = mRenameEntity->name;
-    const CStringId newName = entity.name;
-    auto& hierarchyPool = mComponentManager.GetPool<Component::SHierarchy>();
-    for (std::size_t index = 0; index < hierarchyPool.Size(); ++index) {
-        const auto componentEntity = hierarchyPool.GetEntity(index);
-        auto hierarchy = hierarchyPool.Get(componentEntity);
-        bool changed = false;
-        if (hierarchy.parent == oldName) {
-            hierarchy.parent = newName;
-            changed = true;
-        }
-        for (auto& child : hierarchy.children) {
-            if (child == oldName) {
-                child = newName;
-                changed = true;
-            }
-        }
-        if (changed) {
-            hierarchyPool.Update(componentEntity,
-                                 [&](auto& value) { value = hierarchy; });
+void CSceneHierarchy::DestroyRecursive(Core::SEntity entity) {
+    // Children are found through the full entity list: mFrameEntities may
+    // not contain entities created this frame.
+    const auto all = mEntities.GetEntities();
+    for (const auto candidate : all) {
+        if (GetParent(candidate) == entity) {
+            DestroyRecursive(candidate);
         }
     }
-
-    if (mSelection.entity && mSelection.entity->id == entity.id) {
-        mSelection.entity = entity;
-    }
-    *mRenameEntity = entity;
-    return true;
+    mEntities.Destroy(entity);
 }
 
-void CSceneHierarchy::DeleteEntity(Core::SEntity entity) {
+bool CSceneHierarchy::Reparent(Core::SEntity entity,
+                               std::optional<Core::SEntity> parent) {
+    if (!mEntities.IsAlive(entity)) {
+        return false;
+    }
+    if (!parent) {
+        mComponents.Remove<Component::SHierarchy>(entity);
+        return true;
+    }
+    // Refuse to create a cycle: `parent` must not be `entity` or below it.
     std::unordered_set<uint32_t> visited;
-    DeleteEntityRecursive(entity, visited);
-}
-
-void CSceneHierarchy::DeleteEntityRecursive(
-    Core::SEntity entity, std::unordered_set<uint32_t>& visited) {
-    if (!mEntityManager.IsAlive(entity) || !visited.insert(entity.id).second) {
-        return;
-    }
-
-    auto& hierarchyPool = mComponentManager.GetPool<Component::SHierarchy>();
-    std::vector<Core::SEntity> children;
-    for (const auto& candidate : mEntityManager.GetEntities()) {
-        if (candidate.id != entity.id && hierarchyPool.Has(candidate) &&
-            hierarchyPool.Get(candidate).parent == entity.name) {
-            children.push_back(candidate);
+    for (auto current = parent; current; current = GetParent(*current)) {
+        if (*current == entity || !visited.insert(current->id).second) {
+            return false;
         }
     }
-    for (const auto& child : children) {
-        DeleteEntityRecursive(child, visited);
-    }
-
-    for (std::size_t index = 0; index < hierarchyPool.Size(); ++index) {
-        const auto componentEntity = hierarchyPool.GetEntity(index);
-        if (componentEntity.id == entity.id) {
-            continue;
-        }
-        auto hierarchy = hierarchyPool.Get(componentEntity);
-        bool changed = false;
-        if (hierarchy.parent == entity.name) {
-            hierarchy.parent = CStringId{};
-            changed = true;
-        }
-        const auto oldSize = hierarchy.children.size();
-        std::erase(hierarchy.children, entity.name);
-        changed |= hierarchy.children.size() != oldSize;
-        if (changed) {
-            hierarchyPool.Update(componentEntity,
-                                 [&](auto& value) { value = hierarchy; });
-        }
-    }
-
-    mEntityManager.Destroy(entity);
-    if (mSelection.entity && mSelection.entity->id == entity.id) {
-        mSelection.entity.reset();
-    }
-    if (mRenameEntity && mRenameEntity->id == entity.id) {
-        mRenameEntity.reset();
-        mRenamePopupRequested = false;
-        mRenameNeedsFocus = false;
-    }
-}
-
-bool CSceneHierarchy::ReparentEntity(Core::SEntity entity,
-                                     std::optional<Core::SEntity> parent) {
-    if (!mEntityManager.IsAlive(entity) ||
-        (parent && !mEntityManager.IsAlive(*parent)) ||
-        (parent && parent->id == entity.id)) {
-        return false;
-    }
-
-    auto& hierarchyPool = mComponentManager.GetPool<Component::SHierarchy>();
-    if (parent) {
-        std::unordered_set<uint32_t> visited;
-        auto current = parent;
-        while (current && visited.insert(current->id).second) {
-            if (current->id == entity.id) {
-                return false;
-            }
-            if (!hierarchyPool.Has(*current)) {
-                break;
-            }
-            const auto& currentHierarchy = hierarchyPool.Get(*current);
-            if (currentHierarchy.parent.GetName().empty()) {
-                break;
-            }
-            current = mEntityManager.GetEntity(currentHierarchy.parent);
-        }
-    }
-
-    std::optional<Core::SEntity> oldParent;
-    if (hierarchyPool.Has(entity)) {
-        const auto& currentHierarchy = hierarchyPool.Get(entity);
-        if (currentHierarchy.parent == (parent ? parent->name : CStringId{})) {
-            return true;
-        }
-        if (!currentHierarchy.parent.GetName().empty()) {
-            const auto found =
-                mEntityManager.GetEntity(currentHierarchy.parent);
-            if (found) {
-                oldParent = *found;
-            }
-        }
-    }
-
-    if (oldParent && hierarchyPool.Has(*oldParent)) {
-        hierarchyPool.Update(*oldParent, [&](auto& value) {
-            std::erase(value.children, entity.name);
-        });
-    }
-
-    if (hierarchyPool.Has(entity)) {
-        hierarchyPool.Update(entity, [&](auto& value) {
-            value.parent = parent ? parent->name : CStringId{};
-        });
-    } else {
-        auto& hierarchy = hierarchyPool.Create(entity);
-        hierarchy.parent = parent ? parent->name : CStringId{};
-    }
-
-    if (parent) {
-        if (hierarchyPool.Has(*parent)) {
-            hierarchyPool.Update(*parent, [&](auto& value) {
-                if (std::ranges::find(value.children, entity.name) ==
-                    value.children.end()) {
-                    value.children.push_back(entity.name);
-                }
-            });
-        } else {
-            auto& hierarchy = hierarchyPool.Create(*parent);
-            hierarchy.children.push_back(entity.name);
-        }
-    }
+    mComponents.Add<Component::SHierarchy>(entity).parent = *parent;
     return true;
 }
 
-CEntityInspector::CEntityInspector(Core::CEntityManager& entityManager,
-                                   Component::CManager& componentManager,
-                                   SEntitySelection& selection)
-    : mEntityManager(entityManager)
-    , mComponentManager(componentManager)
-    , mSelection(selection) {
-    SetVisible(true);
-}
+// --- Inspector --------------------------------------------------------------
 
 void CEntityInspector::Render() {
-    if (!ImGui::Begin("Inspector", &mVisible)) {
+    if (!ImGui::Begin(GetName(), &mVisible)) {
         ImGui::End();
         return;
     }
-    RenderSelectedEntity();
+    const Core::SEntity entity = mSelection.entity;
+    if (!mEntities.IsAlive(entity)) {
+        ImGui::TextDisabled("Select an entity to inspect its components.");
+        ImGui::End();
+        return;
+    }
+    ImGui::TextUnformatted(mEntities.GetName(entity).c_str());
+
+    if (auto* transform =
+            mComponents.TryGet<Component::SLocalTransform>(entity);
+        transform &&
+        ImGui::CollapsingHeader("Transform", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::DragFloat3("Position", &transform->position.x, 0.05f);
+        glm::vec3 euler = glm::degrees(glm::eulerAngles(transform->rotation));
+        if (ImGui::DragFloat3("Rotation", &euler.x, 0.5f)) {
+            transform->rotation = glm::quat(glm::radians(euler));
+        }
+        ImGui::DragFloat3("Scale", &transform->scale.x, 0.05f);
+    }
+
+    if (auto* sprite = mComponents.TryGet<Component::SSprite>(entity)) {
+        ImGui::SeparatorText("Sprite Renderer");
+        ImGui::InputText("Sprite", &sprite->spriteName);
+        ImGui::DragFloat2("Size", &sprite->size.x, 1.0f);
+        ImGui::DragFloat2("Anchor", &sprite->anchor.x, 0.01f, 0.0f, 1.0f);
+        ImGui::ColorEdit4("Sprite Color", &sprite->color.x);
+        ImGui::Checkbox("Maintain Aspect Ratio", &sprite->maintainAspectRatio);
+        if (ImGui::Button("Remove Sprite")) {
+            mComponents.Remove<Component::SSprite>(entity);
+        }
+    }
+
+    if (auto* text = mComponents.TryGet<Component::SText>(entity)) {
+        ImGui::SeparatorText("Text");
+        ImGui::InputTextMultiline("Content", &text->content,
+                                  ImVec2(-1.0f, 70.0f));
+        ImGui::InputText("Font", &text->fontName);
+        ImGui::DragFloat("Font Size", &text->fontSize, 0.5f, 1.0f, 256.0f);
+        ImGui::ColorEdit4("Text Color", &text->color.x);
+        ImGui::Checkbox("Animated", &text->isAnimated);
+        if (ImGui::Button("Remove Text")) {
+            mComponents.Remove<Component::SText>(entity);
+        }
+    }
+
+    ImGui::Separator();
+    if (!mComponents.Has<Component::SSprite>(entity) &&
+        ImGui::Button("Add Sprite")) {
+        mComponents.Add<Component::SSprite>(entity);
+    }
+    ImGui::SameLine();
+    if (!mComponents.Has<Component::SText>(entity) &&
+        ImGui::Button("Add Text")) {
+        mComponents.Add<Component::SText>(entity).fontName = "arial";
+    }
     ImGui::End();
 }
 
-void CEntityInspector::RenderSelectedEntity() {
-    if (!mSelection.entity || !mEntityManager.IsAlive(*mSelection.entity)) {
-        mSelection.entity.reset();
-        ImGui::TextDisabled("Select an entity to inspect its components.");
+// --- Scenes -----------------------------------------------------------------
+
+void CScenesWidget::Render() {
+    if (!ImGui::Begin(GetName(), &mVisible)) {
+        ImGui::End();
         return;
     }
 
-    const auto entity = *mSelection.entity;
-    ImGui::Text("%s", entity.name.GetName().c_str());
-
-    auto& localTransforms =
-        mComponentManager.GetPool<Component::SLocalTransform>();
-    if (localTransforms.Has(entity) &&
-        ImGui::CollapsingHeader("Transform", ImGuiTreeNodeFlags_DefaultOpen)) {
-        auto transform = localTransforms.Get(entity);
-        bool changed =
-            ImGui::DragFloat3("Position", &transform.position.x, 0.05f);
-        glm::vec3 eulerDegrees =
-            glm::degrees(glm::eulerAngles(transform.rotation));
-        if (ImGui::DragFloat3("Rotation", &eulerDegrees.x, 0.5f)) {
-            transform.rotation = glm::quat(glm::radians(eulerDegrees));
-            changed = true;
+    const auto& current = mLoader.GetCurrentPath();
+    ImGui::Text("Current: %s", current.empty()
+                                   ? "(none)"
+                                   : current.filename().string().c_str());
+    if (!current.empty() && ImGui::Button("Save")) {
+        // Save next to the executable and back into the source tree.
+        const auto source = Utils::ResolveSourceAssetPath(current);
+        bool saved = mLoader.Save(current);
+        if (source != current) {
+            saved = mLoader.Save(source) && saved;
         }
-        changed |= ImGui::DragFloat3("Scale", &transform.scale.x, 0.05f);
-        if (changed) {
-            localTransforms.Update(entity,
-                                   [&](auto& value) { value = transform; });
-        }
+        mStatus = saved ? "Saved." : "Failed to save!";
+    }
+    if (!mStatus.empty()) {
+        ImGui::SameLine();
+        ImGui::TextUnformatted(mStatus.c_str());
     }
 
-    auto& sprites = mComponentManager.GetPool<Component::SSprite>();
-    if (sprites.Has(entity)) {
-        ImGui::SeparatorText("Sprite Renderer");
-        auto value = sprites.Get(entity);
-        bool changed = ImGui::InputText("Sprite", &value.spriteName);
-        changed |= ImGui::DragFloat2("Sprite Size", &value.size.x, 1.0f);
-        changed |= ImGui::ColorEdit4("Sprite Color", &value.color.x);
-        changed |= ImGui::Checkbox("Maintain Aspect Ratio",
-                                   &value.maintainAspectRatio);
-        if (changed) {
-            sprites.Update(entity, [&](auto& target) { target = value; });
+    ImGui::SeparatorText("Scene files (double-click to load)");
+    std::error_code error;
+    for (const auto& entry :
+         std::filesystem::directory_iterator(mFolder, error)) {
+        if (entry.path().extension() != ".json") {
+            continue;
+        }
+        const bool selected = entry.path() == current;
+        if (ImGui::Selectable(entry.path().stem().string().c_str(), selected,
+                              ImGuiSelectableFlags_AllowDoubleClick) &&
+            ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+            mStatus = mLoader.Load(entry.path()) ? "" : "Failed to load!";
         }
     }
-
-    auto& texts = mComponentManager.GetPool<Component::SText>();
-    if (texts.Has(entity)) {
-        ImGui::SeparatorText("Text");
-        const auto& current = texts.Get(entity);
-        auto content = current.content;
-        float fontSize = current.fontSize;
-        auto color = current.color;
-        bool animated = current.isAnimated;
-        bool changed = ImGui::InputTextMultiline("Content", &content,
-                                                 ImVec2(-1.0f, 70.0f));
-        changed |= ImGui::DragFloat("Font Size", &fontSize, 0.5f, 1.0f, 256.0f);
-        changed |= ImGui::ColorEdit4("Text Color", &color.x);
-        changed |= ImGui::Checkbox("Animated", &animated);
-        if (changed) {
-            texts.Update(entity, [&](auto& value) {
-                value.content = std::move(content);
-                value.fontSize = fontSize;
-                value.color = color;
-                value.isAnimated = animated;
-                value.dirty = true;
-            });
-        }
-    }
-
-    ImGui::SameLine();
-    if (ImGui::Button("Add Sprite") && !sprites.Has(entity)) {
-        sprites.Create(entity);
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Add Text") && !texts.Has(entity)) {
-        auto& text = texts.Create(entity);
-        text.fontName = "arial";
-        text.dirty = true;
-    }
+    ImGui::End();
 }
 
-const char* CSceneHierarchy::GetName() const {
-    return "Scene Hierarchy";
-}
-
-const char* CEntityInspector::GetName() const {
-    return "Inspector";
-}
 } // namespace Debug

@@ -1,246 +1,184 @@
 #include "engine/renderer/UiRenderer.h"
 
-#include <filesystem>
+#include <cmath>
+#include <span>
 
-#include "engine/component/ComponentManager2.h"
-#include "engine/component/ComponentPool.h"
-#include "engine/component/ComponentView.h"
-#include "engine/component/TransformComponent.h"
-#include "engine/component/UIComponents.h"
-#include "engine/core/CameraUI.h"
-#include "engine/core/EntityManager.h"
+#include <glm/gtc/constants.hpp>
+
+#include "engine/component/ComponentManager.h"
+#include "engine/component/Components.h"
+#include "engine/core/Canvas.h"
 #include "engine/font/FontHandler.h"
-#include "engine/font/Police.h"
-#include "engine/renderer/PipelineTypes.h"
 #include "engine/renderer/SpriteManager.h"
-#include "engine/renderer/TextureManager.h"
-#include "engine/system/System.h"
-#include "engine/vulkan/HostBuffer.h"
-#include "engine/vulkan/PipelineFactory.h"
-
-#include "glm/ext/vector_float2.hpp"
+#include "engine/utils/Logger.h"
+#include "engine/vulkan/Context.h"
 
 namespace {
 
-float twistAngleY(const glm::quat& q) {
-    float len = std::sqrt(q.w * q.w + q.y * q.y);
-    if (len < 1e-6f)
+constexpr std::size_t kMaxInstances = 16384;
+
+// Rotation of `q` around the screen axis (Z), in (-pi, pi].
+float ScreenRotation(const glm::quat& q) {
+    if (std::sqrt(q.w * q.w + q.z * q.z) < 1e-6f) {
         return 0.0f;
-
-    // angle = 2 * atan2(y, w) of the normalized twist quat
-    float angle = 2.0f * std::atan2(q.y, q.w);
-
-    // wrap to (-π, π]
-    if (angle > glm::pi<float>())
+    }
+    float angle = 2.0f * std::atan2(q.z, q.w);
+    if (angle > glm::pi<float>()) {
         angle -= glm::two_pi<float>();
-    if (angle <= -glm::pi<float>())
+    } else if (angle <= -glm::pi<float>()) {
         angle += glm::two_pi<float>();
+    }
     return angle;
 }
 
-struct S2DTransform {
-    S2DTransform(const Component::SLocalTransform& local)
-        : position{local.position.x, local.position.y}
-        , scale{local.scale.x, local.scale.y}
-        , rotation(twistAngleY(local.rotation)) {
-    }
-
-    glm::vec2 position;
-    glm::vec2 scale;
-    float rotation;
-};
-
-std::vector<Core::SScreenQuadInstance>
-BuildScreenText(const std::string& utf8Text, glm::vec2 penStart, float fontSize,
-                glm::vec4 color, const Font::CPolice& police) {
-    const auto metrics = police.GetFontMetrics();
-
-    std::vector<Core::SScreenQuadInstance> out;
-    out.reserve(utf8Text.size());
-
+void AppendText(const Component::SText& text, glm::vec2 penStart,
+                const Font::CPolice& police,
+                std::vector<Renderer::SScreenQuadInstance>& out) {
+    const float size = text.fontSize;
     glm::vec2 pen = penStart;
-
-    for (unsigned char c : utf8Text) { // ASCII path; see note below for UTF-8
+    for (const char c : text.content) { // ASCII only
         if (c == '\n') {
             pen.x = penStart.x;
-            pen.y += static_cast<float>(metrics.lineHeight) * fontSize;
+            pen.y += static_cast<float>(police.metrics.lineHeight) * size;
             continue;
         }
-
-        const auto glyph = police.GetGlyphInfo(c);
-        if (!glyph)
+        const Font::SGlyph* glyph = police.GetGlyph(c);
+        if (!glyph) {
             continue;
-
+        }
         if (c != ' ') {
-            Core::SScreenQuadInstance inst{};
-            // y-up em space -> y-down screen space: top(t) is above baseline ==
-            // smaller screen Y
-            inst.posMin = {pen.x + glyph->planeBounds.x * fontSize,
-                           pen.y - glyph->planeBounds.w * fontSize};
-            inst.posMax = {pen.x + glyph->planeBounds.z * fontSize,
-                           pen.y - glyph->planeBounds.y * fontSize};
-
-            // atlas pixels -> normalized UV; flip V if your atlas rows are y-up
-            // on upload
-            inst.uvMin = glyph->uvMin;
-            inst.uvMax = glyph->uvMax;
-
-            inst.color = color;
-            inst.texIndex = police.GetTextureIndex();
-            inst.isText = 1;
-
-            out.push_back(inst);
+            // Glyph bounds are y-up em units; the screen is y-down.
+            out.push_back({
+                .posMin = {pen.x + glyph->planeBounds.x * size,
+                           pen.y - glyph->planeBounds.w * size},
+                .posMax = {pen.x + glyph->planeBounds.z * size,
+                           pen.y - glyph->planeBounds.y * size},
+                .uvMin = glyph->uvMin,
+                .uvMax = glyph->uvMax,
+                .color = text.color,
+                .texIndex = police.textureIndex,
+                .isText = 1,
+            });
         }
-
-        double advance = glyph->advance;
-        pen.x += static_cast<float>(advance) * fontSize;
+        pen.x += glyph->advance * size;
     }
-
-    return out;
 }
 
-glm::mat3 MakeLocal2D(glm::vec2 position, float rotation, glm::vec2 scale) {
-    glm::mat3 t = glm::mat3(1.0f);
-    t[2] = glm::vec3(position, 1.0f);
-
-    float c = cos(rotation), s = sin(rotation);
-    glm::mat3 r(c, s, 0, -s, c, 0, 0, 0, 1);
-
-    glm::mat3 sc(scale.x, 0, 0, 0, scale.y, 0, 0, 0, 1);
-
-    return t * r * sc; // scale first, then rotate, then translate
-}
-
-std::optional<Core::SScreenQuadInstance>
-BuildSpriteQuad(const Component::SSprite& sprite, S2DTransform transform,
-                const Renderer::CSpriteManager& spriteManager,
-                const Renderer::CTextureManager& textureManager) {
-    const auto spriteInfo = spriteManager.GetSpriteInfo(sprite.spriteName);
-    if (!spriteInfo) {
+std::optional<Renderer::SScreenQuadInstance>
+MakeSpriteQuad(const Component::SSprite& sprite,
+               const Component::SLocalTransform& transform,
+               const Renderer::CSpriteManager& sprites) {
+    const auto info = sprites.GetSpriteInfo(sprite.spriteName);
+    if (!info) {
         return std::nullopt;
     }
 
-    const glm::vec2 naturalSize = spriteInfo->pixelSize;
-    glm::vec2 size = naturalSize;
-    const bool hasWidthOverride = sprite.size.x > 0.0f;
-    const bool hasHeightOverride = sprite.size.y > 0.0f;
+    // Size: natural pixel size, overridden per axis by sprite.size > 0.
+    const glm::vec2 natural = info->pixelSize;
+    glm::vec2 size = natural;
+    const bool hasWidth = sprite.size.x > 0.0f;
+    const bool hasHeight = sprite.size.y > 0.0f;
     if (sprite.maintainAspectRatio) {
-        if (hasWidthOverride && hasHeightOverride) {
-            const float fitScale = std::min(sprite.size.x / naturalSize.x,
-                                            sprite.size.y / naturalSize.y);
-            size = naturalSize * fitScale;
-        } else if (hasWidthOverride) {
-            size = naturalSize * (sprite.size.x / naturalSize.x);
-        } else if (hasHeightOverride) {
-            size = naturalSize * (sprite.size.y / naturalSize.y);
+        if (hasWidth && hasHeight) {
+            size = natural * std::min(sprite.size.x / natural.x,
+                                      sprite.size.y / natural.y);
+        } else if (hasWidth) {
+            size = natural * (sprite.size.x / natural.x);
+        } else if (hasHeight) {
+            size = natural * (sprite.size.y / natural.y);
         }
     } else {
-        if (hasWidthOverride) {
-            size.x = sprite.size.x;
-        }
-        if (hasHeightOverride) {
-            size.y = sprite.size.y;
-        }
+        size.x = hasWidth ? sprite.size.x : size.x;
+        size.y = hasHeight ? sprite.size.y : size.y;
     }
-    size *= transform.scale;
+    size *= glm::vec2(transform.scale);
 
-    Core::SScreenQuadInstance inst{};
-    inst.posMin = transform.position;
-    inst.posMax = transform.position + size;
-    inst.uvMin = spriteInfo->uvMin;
-    inst.uvMax = spriteInfo->uvMax;
-    inst.color = sprite.color;
-    inst.anchor = sprite.anchor;
-    inst.scale = {1.0f, 1.0f};
-    inst.rotation = transform.rotation;
-    inst.texIndex = static_cast<uint32_t>(spriteInfo->id);
-    inst.isText = 0u;
-    return inst;
+    const glm::vec2 position(transform.position);
+    return Renderer::SScreenQuadInstance{
+        .posMin = position,
+        .posMax = position + size,
+        .uvMin = info->uvMin,
+        .uvMax = info->uvMax,
+        .color = sprite.color,
+        .anchor = sprite.anchor,
+        .texIndex = info->textureIndex,
+        .isText = 0,
+        .rotation = ScreenRotation(transform.rotation),
+    };
 }
 
 } // namespace
 
 namespace Renderer {
-CUiRenderer::CUiRenderer(
-    const Vulkan::SContext& context, Component::CManager& componentManager,
-    Font::CFontHandler& fontHandler, Renderer::CTextureManager& textureManager,
-    Renderer::CSpriteManager& spriteManager, System::CSystem& system,
-    Vulkan::CHostBuffer& instanceBuffer,
-    Vulkan::CPipelineFactory& pipelineFactory,
-    Core::CEntityManager& entityManager, Core::CCameraUI& uiCamera)
+
+CUiRenderer::CUiRenderer(const Vulkan::SContext& context, VkFormat colorFormat,
+                         const std::filesystem::path& shaderFolder,
+                         Component::CManager& components,
+                         const Font::CFontHandler& fonts,
+                         const CSpriteManager& sprites)
     : mContext(context)
-    , mComponentManager(componentManager)
-    , mFontHandler(fontHandler)
-    , mTextureManager(textureManager)
-    , mSpriteManager(spriteManager)
-    , mPushConstants{.screenSize = {static_cast<float>(
-                                        system.GetDisplayParameters().width),
-                                    static_cast<float>(
-                                        system.GetDisplayParameters().height)}}
-    , mInstanceBuffer(instanceBuffer)
-    , mEntityManager(entityManager)
-    , mUiCamera(uiCamera) {
-    Renderer::SPipelineConfig uiConfig{};
-    uiConfig.shaderName = "UIShader";
-    uiConfig.shaderPath = system.GetFileHandler().GetAssetsFolder("shaders");
-    uiConfig.cullMode = Renderer::ECullMode::None;
-    uiConfig.enableBlending = true;
-    uiConfig.enableDepthTest = false;
-    uiConfig.pushConstantSize = sizeof(Core::PC::SUiPushConstants);
-    mUiPipelineDescriptors =
-        pipelineFactory.GetOrCreateGraphicsPipeline(uiConfig);
+    , mComponents(components)
+    , mFonts(fonts)
+    , mSprites(sprites)
+    , mPipeline(context, {.shaderBase = shaderFolder / "UIShader",
+                          .colorFormat = colorFormat,
+                          .pushConstantSize = sizeof(SPushConstants),
+                          .alphaBlending = true}) {
+    for (auto& buffer : mInstanceBuffers) {
+        buffer = Vulkan::CBuffer(context,
+                                 kMaxInstances * sizeof(SScreenQuadInstance),
+                                 VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                                     VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                                 Vulkan::EMemory::CpuToGpu);
+    }
 }
 
-void CUiRenderer::Prepare() {
+void CUiRenderer::Prepare(uint32_t frameIndex, const Core::SCanvas& canvas) {
+    mCanvasSize = canvas.GetSize();
     mInstances.clear();
-    Component::CView textView{
-        mComponentManager
-            .GetPools<Component::SLocalTransform, Component::SText>()};
-    for (auto it = textView.begin(); it != textView.end(); ++it) {
-        auto& text = it.Get<Component::SText>();
-        auto& transform = it.Get<Component::SLocalTransform>();
-        it.Update<Component::SText>([&](auto& t) {
-            t.cachedGlyphs = BuildScreenText(
-                text.content, transform.position, text.fontSize, text.color,
-                mFontHandler.GetPolice(text.fontName));
-            t.dirty = false;
+
+    mComponents.ForEach<Component::SText, Component::SLocalTransform>(
+        [&](Core::SEntity, const Component::SText& text,
+            const Component::SLocalTransform& transform) {
+            if (const Font::CPolice* police = mFonts.GetPolice(text.fontName)) {
+                AppendText(text, glm::vec2(transform.position), *police,
+                           mInstances);
+            }
         });
-        mInstances.insert(mInstances.end(), text.cachedGlyphs.begin(),
-                          text.cachedGlyphs.end());
-    }
+    mComponents.ForEach<Component::SSprite, Component::SLocalTransform>(
+        [&](Core::SEntity, const Component::SSprite& sprite,
+            const Component::SLocalTransform& transform) {
+            if (auto quad = MakeSpriteQuad(sprite, transform, mSprites)) {
+                mInstances.push_back(*quad);
+            }
+        });
 
-    Component::CView spriteView{
-        mComponentManager
-            .GetPools<Component::SLocalTransform, Component::SSprite>()};
-    for (auto it = spriteView.begin(); it != spriteView.end(); ++it) {
-        auto& sprite = it.Get<Component::SSprite>();
-        auto& xform = it.Get<Component::SLocalTransform>();
-        const auto instance =
-            BuildSpriteQuad(sprite, xform, mSpriteManager, mTextureManager);
-        if (instance) {
-            mInstances.push_back(*instance);
-        }
+    if (mInstances.size() > kMaxInstances) {
+        LOG_WARNING("{} UI quads, only the first {} are drawn",
+                    mInstances.size(), kMaxInstances);
     }
+    mInstanceCounts[frameIndex] =
+        static_cast<uint32_t>(mInstanceBuffers[frameIndex].Write(
+            std::span<const SScreenQuadInstance>(mInstances)));
 }
 
-void CUiRenderer::Update() {
-    mInstanceBuffer.ReplaceData(mInstances);
-}
-
-void CUiRenderer::Render(VkCommandBuffer cmd) {
-    mPushConstants.instances = mInstanceBuffer.GetDeviceAddress();
-    mPushConstants.screenSize = mUiCamera.GetCanvasSize();
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                      mUiPipelineDescriptors.pipeline);
+void CUiRenderer::Render(VkCommandBuffer cmd, uint32_t frameIndex) {
+    if (mInstanceCounts[frameIndex] == 0) {
+        return;
+    }
+    const SPushConstants pushConstants{
+        .instances = mInstanceBuffers[frameIndex].GetDeviceAddress(),
+        .screenSize = mCanvasSize,
+    };
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, mPipeline.Get());
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                            mUiPipelineDescriptors.pipelineLayout, 0, 1,
-                            &mContext.bindelessTextureSet, 0, nullptr);
-
-    vkCmdPushConstants(cmd, mUiPipelineDescriptors.pipelineLayout,
+                            mPipeline.GetLayout(), 0, 1,
+                            &mContext.bindlessTextureSet, 0, nullptr);
+    vkCmdPushConstants(cmd, mPipeline.GetLayout(),
                        VK_SHADER_STAGE_VERTEX_BIT |
                            VK_SHADER_STAGE_FRAGMENT_BIT,
-                       0, sizeof(mPushConstants), &mPushConstants);
-    vkCmdDraw(cmd, 6, mInstances.size(), 0, 0);
-    mInstances.clear();
+                       0, sizeof(pushConstants), &pushConstants);
+    vkCmdDraw(cmd, 6, mInstanceCounts[frameIndex], 0, 0);
 }
+
 } // namespace Renderer

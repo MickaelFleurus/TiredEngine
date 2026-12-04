@@ -10,7 +10,7 @@
 #include <imgui.h>
 #include <imgui_stdlib.h>
 
-#include "engine/utils/FileHandler.h"
+#include "engine/utils/Paths.h"
 
 namespace Debug {
 namespace {
@@ -24,19 +24,13 @@ bool IsHiddenAsset(const std::filesystem::path& path) {
 }
 } // namespace
 
-CAssetExplorerWidget::CAssetExplorerWidget(
-    const Utils::CFileHandler& fileHandler)
-    : mFileHandler(fileHandler) {
-    SetVisible(true);
-}
-
 void CAssetExplorerWidget::Render() {
     if (!ImGui::Begin("Assets", &mVisible)) {
         ImGui::End();
         return;
     }
 
-    const std::filesystem::path root{mFileHandler.GetAssetsFolder()};
+    const std::filesystem::path& root = mRoot;
     std::error_code error;
     if (mSelectedFolder.empty() ||
         !std::filesystem::exists(mSelectedFolder, error) || error) {
@@ -63,7 +57,7 @@ void CAssetExplorerWidget::Render() {
         ImGui::TableNextRow();
         ImGui::TableSetColumnIndex(0);
         ImGui::PushStyleColor(ImGuiCol_ChildBg,
-                      ImVec4(0.105f, 0.115f, 0.13f, 1.0f));
+                              ImVec4(0.105f, 0.115f, 0.13f, 1.0f));
         if (ImGui::BeginChild("AssetFolders", ImVec2(0.0f, 0.0f))) {
             const bool rootOpen = ImGui::TreeNodeEx(
                 "assets",
@@ -91,8 +85,8 @@ void CAssetExplorerWidget::Render() {
             constexpr float detailsHeight = 108.0f;
             if (ImGui::BeginChild(
                     "AssetFileList",
-                    ImVec2(0.0f, -detailsHeight -
-                                     ImGui::GetStyle().ItemSpacing.y),
+                    ImVec2(0.0f,
+                           -detailsHeight - ImGui::GetStyle().ItemSpacing.y),
                     ImGuiChildFlags_None)) {
                 RenderFiles(mSelectedFolder, root);
             }
@@ -254,7 +248,7 @@ void CAssetExplorerWidget::RenderFileDetails(
                                 static_cast<unsigned long long>(size),
                                 mSelectedAsset.extension().string().c_str());
         }
-        const auto source = mFileHandler.ResolveSourceAssetPath(mSelectedAsset);
+        const auto source = Utils::ResolveSourceAssetPath(mSelectedAsset);
         ImGui::TextWrapped("Runtime: %s", mSelectedAsset.string().c_str());
         if (source != mSelectedAsset) {
             ImGui::TextWrapped("Source: %s", source.string().c_str());
@@ -262,7 +256,4 @@ void CAssetExplorerWidget::RenderFileDetails(
     }
 }
 
-const char* CAssetExplorerWidget::GetName() const {
-    return "Assets";
-}
 } // namespace Debug

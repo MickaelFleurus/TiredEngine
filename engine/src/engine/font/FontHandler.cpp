@@ -1,146 +1,114 @@
 #include "engine/font/FontHandler.h"
 
-#include <SDL3/SDL_surface.h>
-#include <msdf-atlas-gen/msdf-atlas-gen.h>
+#include <fstream>
+#include <future>
+#include <memory>
 
-#include "engine/material/AbstractMaterial.h"
-#include "engine/material/MaterialManager.h"
+#include <SDL3/SDL_surface.h>
+#include <SDL3_image/SDL_image.h>
+#include <msdf-atlas-gen/msdf-atlas-gen.h>
+#include <nlohmann/json.hpp>
+
 #include "engine/renderer/TextureManager.h"
-#include "engine/thread/Pool.h"
-#include "engine/utils/AssetParser.h"
-#include "engine/utils/FileHandler.h"
 #include "engine/utils/Logger.h"
 
 namespace {
 
-struct SFontData {
-    SDL_Surface* surface = nullptr;
-    std::unordered_map<std::string, Font::GlyphInfo> glyphInfos;
-    msdfgen::FontMetrics fontMetrics{};
+using SurfacePtr = std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>;
+
+// Bump when the baking parameters or the cache layout change.
+constexpr int kCacheVersion = 3;
+
+struct SBakedFont {
+    std::string name;
+    SurfacePtr atlas{nullptr, &SDL_DestroySurface};
+    std::unordered_map<char, Font::SGlyph> glyphs;
+    Font::SMetrics metrics;
 };
 
-constexpr int kFontMetadataVersion = 2;
-
-bool IsCurrentFontMetadata(const nlohmann::json& jsonData) {
-    return jsonData.contains("formatVersion") &&
-           jsonData["formatVersion"].is_number_integer() &&
-           jsonData["formatVersion"].get<int>() == kFontMetadataVersion;
-}
-
-nlohmann::json
-GlyphsToJson(std::unordered_map<std::string, Font::GlyphInfo> glyphs,
-             msdfgen::FontMetrics& fontMetrics) {
-    nlohmann::json jsonData;
-    jsonData["formatVersion"] = kFontMetadataVersion;
-    jsonData["glyphs"] = nlohmann::json::object();
-    for (const auto it : glyphs) {
-        nlohmann::json glyphJson;
-        glyphJson["uvMin"] = {{"x", it.second.uvMin.x},
-                              {"y", it.second.uvMin.y}};
-        glyphJson["uvMax"] = {{"x", it.second.uvMax.x},
-                              {"y", it.second.uvMax.y}};
-        glyphJson["planeBounds"] = {{"x", it.second.planeBounds.x},
-                                    {"y", it.second.planeBounds.y},
-                                    {"z", it.second.planeBounds.z},
-                                    {"w", it.second.planeBounds.w}};
-        glyphJson["advance"] = it.second.advance;
-
-        jsonData["glyphs"][it.first] = glyphJson;
+nlohmann::json ToJson(const SBakedFont& font) {
+    nlohmann::json json;
+    json["version"] = kCacheVersion;
+    const auto& m = font.metrics;
+    json["metrics"] = {m.emSize,     m.ascenderY,  m.descenderY,
+                       m.lineHeight, m.underlineY, m.underlineThickness};
+    for (const auto& [c, glyph] : font.glyphs) {
+        const auto& p = glyph.planeBounds;
+        json["glyphs"][std::string(1, c)] = {
+            p.x,           p.y,           p.z,
+            p.w,           glyph.uvMin.x, glyph.uvMin.y,
+            glyph.uvMax.x, glyph.uvMax.y, glyph.advance};
     }
-    jsonData["fontMetrics"] = {
-        {"emSize", fontMetrics.emSize},
-        {"ascenderY", fontMetrics.ascenderY},
-        {"descenderY", fontMetrics.descenderY},
-        {"lineHeight", fontMetrics.lineHeight},
-        {"underlineY", fontMetrics.underlineY},
-        {"underlineThickness", fontMetrics.underlineThickness}};
-    return jsonData;
+    return json;
 }
 
-std::unordered_map<std::string, Font::GlyphInfo>
-JsonToGlyphs(const nlohmann::json& jsonData) {
-    constexpr auto validateGlyphJson = [](const nlohmann::json& glyphJson) {
-        return !glyphJson.is_null() && glyphJson.contains("uvMin") &&
-               glyphJson.contains("planeBounds") &&
-               glyphJson.contains("uvMax") && glyphJson.contains("advance");
-    };
-    std::unordered_map<std::string, Font::GlyphInfo> glyphs;
-    if (jsonData.contains("glyphs")) {
-        for (auto it : jsonData["glyphs"].items()) {
-            const auto& glyphJson = it.value();
-            if (!validateGlyphJson(glyphJson)) {
-                continue;
-            }
-            Font::GlyphInfo info;
+bool FromJson(const nlohmann::json& json, SBakedFont& font) {
+    if (json.value("version", 0) != kCacheVersion) {
+        return false;
+    }
+    const auto m = json.at("metrics").get<std::vector<double>>();
+    font.metrics = {m.at(0), m.at(1), m.at(2), m.at(3), m.at(4), m.at(5)};
+    for (const auto& [key, value] : json.at("glyphs").items()) {
+        const auto v = value.get<std::vector<float>>();
+        font.glyphs[key.at(0)] = {
+            .planeBounds = {v.at(0), v.at(1), v.at(2), v.at(3)},
+            .uvMin = {v.at(4), v.at(5)},
+            .uvMax = {v.at(6), v.at(7)},
+            .advance = v.at(8)};
+    }
+    return true;
+}
 
-            info.advance = glyphJson["advance"];
-            const auto& uvMin = glyphJson["uvMin"];
-            if (uvMin.contains("x") && uvMin.contains("y")) {
-                info.uvMin.x = uvMin["x"];
-                info.uvMin.y = uvMin["y"];
-            }
-
-            const auto& uvMax = glyphJson["uvMax"];
-            if (uvMax.contains("x") && uvMax.contains("y")) {
-                info.uvMax.x = uvMax["x"];
-                info.uvMax.y = uvMax["y"];
-            }
-
-            const auto& size = glyphJson["planeBounds"];
-            if (size.contains("x") && size.contains("y") &&
-                size.contains("z") && size.contains("w")) {
-                info.planeBounds.x = size["x"];
-                info.planeBounds.y = size["y"];
-                info.planeBounds.z = size["z"];
-                info.planeBounds.w = size["w"];
-            }
-            glyphs.emplace(it.key(), info);
+std::optional<SBakedFont> LoadFromCache(const std::filesystem::path& png,
+                                        const std::filesystem::path& json) {
+    std::ifstream stream(json);
+    if (!stream || !std::filesystem::exists(png)) {
+        return std::nullopt;
+    }
+    SBakedFont font;
+    try {
+        if (!FromJson(nlohmann::json::parse(stream), font)) {
+            return std::nullopt;
         }
+    } catch (const std::exception&) {
+        return std::nullopt;
     }
-    return glyphs;
+    font.atlas.reset(IMG_Load(png.string().c_str()));
+    if (!font.atlas) {
+        return std::nullopt;
+    }
+    return font;
 }
 
-msdfgen::FontMetrics JsonToFontMetrics(const nlohmann::json& jsonData) {
-    msdfgen::FontMetrics fontMetrics;
-    fontMetrics.emSize = jsonData["fontMetrics"]["emSize"];
-    fontMetrics.ascenderY = jsonData["fontMetrics"]["ascenderY"];
-    fontMetrics.descenderY = jsonData["fontMetrics"]["descenderY"];
-    fontMetrics.lineHeight = jsonData["fontMetrics"]["lineHeight"];
-    fontMetrics.underlineY = jsonData["fontMetrics"]["underlineY"];
-    fontMetrics.underlineThickness =
-        jsonData["fontMetrics"]["underlineThickness"];
-    return fontMetrics;
-}
-
-void LoadExistingFontData(const SAsset& asset, SFontData& fontData,
-                          Utils::CFileHandler& fileHandler) {
-    fontData.surface = fileHandler.LoadTextureFile(asset.mPath);
-    nlohmann::json jsonData = fileHandler.LoadJson(asset.mMetadata.value());
-    fontData.glyphInfos = JsonToGlyphs(jsonData);
-    fontData.fontMetrics = JsonToFontMetrics(jsonData);
-}
-
-SFontData CreateFontData(msdfgen::FreetypeHandle* freetype,
-                         const std::string& fontPath) {
-    SFontData fontData{};
-
-    msdfgen::FontHandle* font = msdfgen::loadFont(freetype, fontPath.c_str());
-    if (!font) {
-        LOG_ERROR("Failed to load font: {}", fontPath);
-        return fontData;
+// Bakes the ASCII charset of `ttf` into an MSDF atlas.
+std::optional<SBakedFont> Bake(const std::filesystem::path& ttf) {
+    // FreeType handles are not thread safe: one per bake.
+    msdfgen::FreetypeHandle* freetype = msdfgen::initializeFreetype();
+    if (!freetype) {
+        LOG_ERROR("Failed to initialize FreeType");
+        return std::nullopt;
+    }
+    msdfgen::FontHandle* fontHandle =
+        msdfgen::loadFont(freetype, ttf.string().c_str());
+    if (!fontHandle) {
+        LOG_ERROR("Failed to load font {}", ttf.string());
+        msdfgen::deinitializeFreetype(freetype);
+        return std::nullopt;
     }
 
     std::vector<msdf_atlas::GlyphGeometry> glyphs;
+    msdf_atlas::FontGeometry geometry(&glyphs);
+    geometry.loadCharset(fontHandle, 1.0, msdf_atlas::Charset::ASCII);
 
-    msdf_atlas::FontGeometry fontGeometry(&glyphs);
-    fontGeometry.loadCharset(font, 1.0, msdf_atlas::Charset::ASCII);
+    SBakedFont font;
+    const auto metrics = geometry.getMetrics();
+    font.metrics = {metrics.emSize,     metrics.ascenderY,
+                    metrics.descenderY, metrics.lineHeight,
+                    metrics.underlineY, metrics.underlineThickness};
 
-    // Get font metrics for proper baseline alignment
-    fontData.fontMetrics = fontGeometry.getMetrics();
-
-    constexpr double maxCornerAngle = 3.0;
+    constexpr double kMaxCornerAngle = 3.0;
     for (auto& glyph : glyphs) {
-        glyph.edgeColoring(&msdfgen::edgeColoringInkTrap, maxCornerAngle, 0);
+        glyph.edgeColoring(&msdfgen::edgeColoringInkTrap, kMaxCornerAngle, 0);
     }
 
     msdf_atlas::TightAtlasPacker packer;
@@ -149,198 +117,133 @@ SFontData CreateFontData(msdfgen::FreetypeHandle* freetype,
     packer.setMinimumScale(24.0);
     packer.setPixelRange(2.0);
     packer.setMiterLimit(1.0);
+    packer.pack(glyphs.data(), static_cast<int>(glyphs.size()));
 
-    packer.pack(glyphs.data(), glyphs.size());
-
-    int width = 0, height = 0;
+    int width = 0;
+    int height = 0;
     packer.getDimensions(width, height);
 
     msdf_atlas::ImmediateAtlasGenerator<
         float, 3, msdf_atlas::msdfGenerator,
         msdf_atlas::BitmapAtlasStorage<msdf_atlas::byte, 3>>
         generator(width, height);
+    generator.setAttributes(msdf_atlas::GeneratorAttributes{});
+    generator.generate(glyphs.data(), static_cast<int>(glyphs.size()));
+    const auto bitmap =
+        static_cast<msdfgen::BitmapConstRef<msdf_atlas::byte, 3>>(
+            generator.atlasStorage());
 
-    msdf_atlas::GeneratorAttributes attributes;
-    generator.setAttributes(attributes);
-    generator.generate(glyphs.data(), glyphs.size());
-
-    auto bitmapRef = static_cast<msdfgen::BitmapConstRef<msdf_atlas::byte, 3>>(
-        generator.atlasStorage());
-
-    fontData.surface = SDL_CreateSurface(width, height, SDL_PIXELFORMAT_RGBA32);
-    if (fontData.surface) {
-        SDL_LockSurface(fontData.surface);
-        Uint8* dst = static_cast<Uint8*>(fontData.surface->pixels);
-        int pitch = fontData.surface->pitch;
-        const msdf_atlas::byte* src = bitmapRef.pixels;
-
+    // RGB, bottom-up -> RGBA, top-down.
+    font.atlas.reset(SDL_CreateSurface(width, height, SDL_PIXELFORMAT_RGBA32));
+    if (font.atlas) {
+        SDL_LockSurface(font.atlas.get());
+        auto* dst = static_cast<uint8_t*>(font.atlas->pixels);
         for (int y = 0; y < height; ++y) {
-            Uint8* row = dst + y * pitch;
-            const msdf_atlas::byte* srcRow = src + (height - 1 - y) * width * 3;
+            uint8_t* row = dst + y * font.atlas->pitch;
+            const auto* src = bitmap.pixels + (height - 1 - y) * width * 3;
             for (int x = 0; x < width; ++x) {
-                row[x * 4 + 0] = srcRow[x * 3 + 0]; // R
-                row[x * 4 + 1] = srcRow[x * 3 + 1]; // G
-                row[x * 4 + 2] = srcRow[x * 3 + 2]; // B
-                row[x * 4 + 3] = 255;               // A
+                row[x * 4 + 0] = src[x * 3 + 0];
+                row[x * 4 + 1] = src[x * 3 + 1];
+                row[x * 4 + 2] = src[x * 3 + 2];
+                row[x * 4 + 3] = 255;
             }
         }
-        SDL_UnlockSurface(fontData.surface);
+        SDL_UnlockSurface(font.atlas.get());
     }
 
+    const auto w = static_cast<float>(width);
+    const auto h = static_cast<float>(height);
     for (const auto& glyph : glyphs) {
-        Font::GlyphInfo info;
         double l, b, r, t;
+        Font::SGlyph info;
         glyph.getQuadPlaneBounds(l, b, r, t);
         info.planeBounds = {static_cast<float>(l), static_cast<float>(b),
                             static_cast<float>(r), static_cast<float>(t)};
-
         glyph.getQuadAtlasBounds(l, b, r, t);
-        info.uvMin = {static_cast<float>(l) / width,
-                      1.0f - static_cast<float>(t) / height};
-        info.uvMax = {static_cast<float>(r) / width,
-                      1.0f - static_cast<float>(b) / height};
-
-        double advance = glyph.getAdvance();
-        info.advance = static_cast<float>(advance);
-
-        std::string charKey(1,
-                            static_cast<unsigned char>(glyph.getCodepoint()));
-        fontData.glyphInfos.emplace(charKey, info);
+        info.uvMin = {static_cast<float>(l) / w,
+                      1.0f - static_cast<float>(t) / h};
+        info.uvMax = {static_cast<float>(r) / w,
+                      1.0f - static_cast<float>(b) / h};
+        info.advance = static_cast<float>(glyph.getAdvance());
+        font.glyphs[static_cast<char>(glyph.getCodepoint())] = info;
     }
 
-    // Cleanup
-    msdfgen::destroyFont(font);
-
-    return fontData;
+    msdfgen::destroyFont(fontHandle);
+    msdfgen::deinitializeFreetype(freetype);
+    if (!font.atlas) {
+        return std::nullopt;
+    }
+    return font;
 }
 
 } // namespace
 
 namespace Font {
-CFontHandler::CFontHandler(Utils::CFileHandler& fileHandler,
-                           Thread::CPool& threadPool, CAssetParser& assetParser,
-                           Renderer::CTextureManager& textureManager)
-    : mFileHandler(fileHandler)
-    , mThreadPool(threadPool)
-    , mAssetParser(assetParser)
-    , mTextureManager(textureManager) {
+
+CFontHandler::CFontHandler(Renderer::CTextureManager& textureManager,
+                           std::filesystem::path cacheFolder)
+    : mTextureManager(textureManager), mCacheFolder(std::move(cacheFolder)) {
+    std::filesystem::create_directories(mCacheFolder);
 }
 
-CFontHandler::~CFontHandler() {
-}
-
-std::optional<std::reference_wrapper<CPolice>>
-CFontHandler::GetPolice(std::size_t id) {
-    if (mPolices.size() <= id) {
-        return std::nullopt;
-    }
-    return mPolices[id];
-}
-
-void CFontHandler::LoadPolice(const std::string& name) {
-    auto fontTexturePath = mAssetParser.Get(EAssetType::Texture, name);
-    if (!fontTexturePath || !fontTexturePath->get().mMetadata.has_value()) {
-        LOG_FATAL("Font {} does not seems to exists or has not be loaded yet: "
-                  "file not found",
-                  name);
-    }
-    SFontData fontData;
-    LoadExistingFontData(fontTexturePath->get(), fontData, mFileHandler);
-    auto textureIndex =
-        mTextureManager.LoadTextureFromSurface(name, fontData.surface);
-
-    SDL_DestroySurface(fontData.surface);
-    std::size_t index = mPolices.size();
-    mPoliceNameToIndex.emplace(name, index);
-
-    mPolices.emplace_back(
-        name.c_str(), textureIndex->second, fontData.glyphInfos,
-        CPolice::SMetrics{
-            fontData.fontMetrics.emSize, fontData.fontMetrics.ascenderY,
-            fontData.fontMetrics.descenderY, fontData.fontMetrics.lineHeight,
-            fontData.fontMetrics.underlineY,
-            fontData.fontMetrics.underlineThickness});
-}
-
-CPolice& CFontHandler::GetPolice(const std::string& name) {
-
-    auto it = mPoliceNameToIndex.find(name);
-    if (it != mPoliceNameToIndex.end()) {
-        return mPolices[it->second];
-    }
-    LOG_ERROR("Police {} was not loaded and is probably missing from the "
-              "assets. Using police {} instead.",
-              name, mPolices.front().GetName());
-    return mPolices.front();
-}
-
-void CFontHandler::LoadAllThePolices() {
-    auto freeType = msdfgen::initializeFreetype();
-    if (!freeType) {
-        LOG_ERROR("Failed to initialize FreeType!");
+void CFontHandler::LoadFonts(const std::filesystem::path& folder) {
+    if (!std::filesystem::is_directory(folder)) {
+        LOG_WARNING("No font folder at {}", folder.string());
         return;
     }
 
-    LOG_INFO("Loading fonts...");
-    std::vector<std::function<void()>> jobs;
-    std::vector<std::string> cachedFontsToReload;
-    const auto fontFiles = mAssetParser.Get(EAssetType::Font);
-    for (const auto& fontFile : fontFiles) {
-        const std::string fontName = fontFile.mPath.stem().string();
-        const std::string glyphTexFilePath = std::format(
-            "{}/textures/{}.png", mFileHandler.GetTempFolder(), fontName);
-        const bool hasGlyphTexture =
-            mFileHandler.DoesFileExist(glyphTexFilePath);
-        const std::string glyphMetadataFilePath = std::format(
-            "{}/textures/{}.json", mFileHandler.GetTempFolder(), fontName);
-        const bool hasMetadata =
-            mFileHandler.DoesFileExist(glyphMetadataFilePath);
-        const bool hasCurrentMetadata =
-            hasMetadata &&
-            IsCurrentFontMetadata(mFileHandler.LoadJson(glyphMetadataFilePath));
-        if (!hasGlyphTexture || !hasCurrentMetadata) {
-            cachedFontsToReload.push_back(fontName);
-            jobs.push_back(
-                [this, fontFile, freeType]() { LoadFont(fontFile, freeType); });
-        } else {
-            LoadPolice(fontName);
+    std::vector<std::future<std::optional<SBakedFont>>> jobs;
+    for (const auto& entry :
+         std::filesystem::recursive_directory_iterator(folder)) {
+        if (entry.path().extension() != ".ttf") {
+            continue;
         }
+        jobs.push_back(
+            std::async(std::launch::async, [this, ttf = entry.path()] {
+                const std::string name = ttf.stem().string();
+                const auto png = mCacheFolder / (name + ".png");
+                const auto json = mCacheFolder / (name + ".json");
+                if (auto cached = LoadFromCache(png, json)) {
+                    cached->name = name;
+                    return cached;
+                }
+                LOG_INFO("Baking font {}...", name);
+                auto baked = Bake(ttf);
+                if (baked) {
+                    baked->name = name;
+                    IMG_SavePNG(baked->atlas.get(), png.string().c_str());
+                    std::ofstream(json) << ToJson(*baked).dump();
+                }
+                return baked;
+            }));
     }
-    auto group = mThreadPool.EnqueueJobs(jobs);
-    group->WaitForCompletion();
-    mAssetParser.CheckAndUpdateAssets();
-    for (const auto& fontName : cachedFontsToReload) {
-        LoadPolice(fontName);
+
+    // Textures are uploaded from this thread only.
+    for (auto& job : jobs) {
+        auto font = job.get();
+        if (!font) {
+            continue;
+        }
+        const auto texture =
+            mTextureManager.Load(font->name, font->atlas.get());
+        if (!texture) {
+            continue;
+        }
+        mPolices.push_back({.name = font->name,
+                            .textureIndex = *texture,
+                            .glyphs = std::move(font->glyphs),
+                            .metrics = font->metrics});
+        LOG_INFO("Loaded font {}", font->name);
     }
-    LOG_INFO("All fonts loaded.");
 }
 
-bool CFontHandler::LoadFont(const SAsset& fontAsset,
-                            msdfgen::FreetypeHandle* freeType) {
-
-    const auto fontName = fontAsset.mPath.stem().string();
-    if (!freeType) {
-        freeType = msdfgen::initializeFreetype();
-        if (!freeType) {
-            LOG_ERROR("Failed to initialize FreeType for font: {}", fontName);
-            return false;
+const CPolice* CFontHandler::GetPolice(const std::string& name) const {
+    for (const auto& police : mPolices) {
+        if (police.name == name) {
+            return &police;
         }
     }
-
-    SFontData fontData = CreateFontData(freeType, fontAsset.mPath.string());
-
-    if (!mFileHandler.SaveTextureFile(fontName, fontData.surface)) {
-        LOG_ERROR("Could not save font texture {}.", fontName);
-        return false;
-    }
-    if (!mFileHandler.SaveJson(
-            fontName, "textures",
-            GlyphsToJson(fontData.glyphInfos, fontData.fontMetrics))) {
-        LOG_ERROR("Could not save font metadata {}.", fontName);
-        return false;
-    }
-    LOG_INFO("Loaded font: {}", fontName);
-    return true;
+    return mPolices.empty() ? nullptr : &mPolices.front();
 }
-// TODO!! Remove screen space code and use transform for everything
+
 } // namespace Font

@@ -1,41 +1,41 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <unordered_map>
 
+#include <glm/vec2.hpp>
 #include <glm/vec4.hpp>
 
-#include "engine/font/FontTypes.h"
-
 namespace Font {
-class CPolice {
-public:
-    struct SMetrics {
-        double emSize;
-        double ascenderY;
-        double descenderY;
-        double lineHeight;
-        double underlineY;
-        double underlineThickness;
-    };
 
-    CPolice(const char* name, uint64_t textureIndex,
-            std::unordered_map<std::string, Font::GlyphInfo> glyphs,
-            SMetrics fontMetrics);
-    ~CPolice();
-
-    std::optional<Font::GlyphInfo> GetGlyphInfo(char c) const;
-    const SMetrics& GetFontMetrics() const;
-
-    uint64_t GetTextureIndex() const;
-
-    const std::string& GetName() const;
-
-private:
-    const std::string mName;
-    uint64_t mTextureIndex;
-
-    std::unordered_map<std::string, Font::GlyphInfo> mGlyphs;
-    SMetrics mFontMetrics;
+struct SGlyph {
+    glm::vec4 planeBounds{}; // left, bottom, right, top in em space
+    glm::vec2 uvMin{};
+    glm::vec2 uvMax{};
+    float advance = 0.0f;
 };
+
+struct SMetrics {
+    double emSize = 0.0;
+    double ascenderY = 0.0;
+    double descenderY = 0.0;
+    double lineHeight = 0.0;
+    double underlineY = 0.0;
+    double underlineThickness = 0.0;
+};
+
+// A font ("police") baked into an MSDF atlas.
+struct CPolice {
+    std::string name;
+    uint32_t textureIndex = 0; // bindless index of the MSDF atlas
+    std::unordered_map<char, SGlyph> glyphs;
+    SMetrics metrics;
+
+    const SGlyph* GetGlyph(char c) const {
+        auto it = glyphs.find(c);
+        return it != glyphs.end() ? &it->second : nullptr;
+    }
+};
+
 } // namespace Font

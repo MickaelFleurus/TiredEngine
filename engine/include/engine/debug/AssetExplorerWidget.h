@@ -3,19 +3,19 @@
 #include <filesystem>
 #include <string>
 
-#include "engine/debug/IOverlordItem.h"
-
-namespace Utils {
-class CFileHandler;
-}
+#include "engine/debug/Widget.h"
 
 namespace Debug {
-class CAssetExplorerWidget : public IOverlordItem {
+class CAssetExplorerWidget : public IWidget {
 public:
-    explicit CAssetExplorerWidget(const Utils::CFileHandler& fileHandler);
+    explicit CAssetExplorerWidget(std::filesystem::path root)
+        : mRoot(std::move(root)) {
+    }
 
+    const char* GetName() const override {
+        return "Assets";
+    }
     void Render() override;
-    const char* GetName() const override;
 
 private:
     void RenderDirectory(const std::filesystem::path& directory,
@@ -24,7 +24,7 @@ private:
                      const std::filesystem::path& root);
     void RenderFileDetails(const std::filesystem::path& root);
 
-    const Utils::CFileHandler& mFileHandler;
+    std::filesystem::path mRoot;
     std::filesystem::path mSelectedFolder;
     std::filesystem::path mSelectedAsset;
     std::string mFilter;

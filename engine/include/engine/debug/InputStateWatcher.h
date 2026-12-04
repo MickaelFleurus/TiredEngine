@@ -1,18 +1,23 @@
 #pragma once
 
-#include "engine/debug/IOverlordItem.h"
-#include "engine/input/InputWatcher.h"
-#include "engine/utils/Token.h"
+#include "engine/debug/Widget.h"
+
+namespace Input {
+class CInput;
+}
 
 namespace Debug {
-class CInputStateWatcher : public IOverlordItem {
+class CInputStateWatcher : public IWidget {
 public:
-    CInputStateWatcher();
+    explicit CInputStateWatcher(const Input::CInput& input) : mInput(input) {
+    }
+
+    const char* GetName() const override {
+        return "Input State Watcher";
+    }
     void Render() override;
-    const char* GetName() const override;
 
 private:
-    Input::CInputWatcher mInputStateWatcher;
-    CToken mToken;
+    const Input::CInput& mInput;
 };
 } // namespace Debug
