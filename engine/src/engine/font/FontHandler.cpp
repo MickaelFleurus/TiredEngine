@@ -103,14 +103,16 @@ JsonToGlyphs(const nlohmann::json& jsonData) {
 }
 
 msdfgen::FontMetrics JsonToFontMetrics(const nlohmann::json& jsonData) {
+    // at() throws on a missing key; operator[] on a const json is undefined
+    // behaviour (an assertion in debug builds).
     msdfgen::FontMetrics fontMetrics;
-    fontMetrics.emSize = jsonData["fontMetrics"]["emSize"];
-    fontMetrics.ascenderY = jsonData["fontMetrics"]["ascenderY"];
-    fontMetrics.descenderY = jsonData["fontMetrics"]["descenderY"];
-    fontMetrics.lineHeight = jsonData["fontMetrics"]["lineHeight"];
-    fontMetrics.underlineY = jsonData["fontMetrics"]["underlineY"];
-    fontMetrics.underlineThickness =
-        jsonData["fontMetrics"]["underlineThickness"];
+    const auto& metrics = jsonData.at("fontMetrics");
+    fontMetrics.emSize = metrics.at("emSize");
+    fontMetrics.ascenderY = metrics.at("ascenderY");
+    fontMetrics.descenderY = metrics.at("descenderY");
+    fontMetrics.lineHeight = metrics.at("lineHeight");
+    fontMetrics.underlineY = metrics.at("underlineY");
+    fontMetrics.underlineThickness = metrics.at("underlineThickness");
     return fontMetrics;
 }
 
@@ -250,12 +252,25 @@ void CFontHandler::LoadPolice(const std::string& name) {
                             .mPath = cacheFolder / (name + ".png")};
     if (!std::filesystem::exists(cachedFont.mPath) ||
         !std::filesystem::exists(*cachedFont.mMetadata)) {
-        LOG_FATAL("Font {} does not seems to exists or has not be loaded yet: "
-                  "file not found",
+        LOG_ERROR("Font {} is missing from the cache (baking probably "
+                  "failed), skipping it.",
                   name);
+        return;
     }
     SFontData fontData;
-    LoadExistingFontData(cachedFont, fontData, mFileHandler);
+    try {
+        LoadExistingFontData(cachedFont, fontData, mFileHandler);
+    } catch (const nlohmann::json::exception& error) {
+        LOG_ERROR("Cached font {} is unreadable ({}), skipping it.", name,
+                  error.what());
+        SDL_DestroySurface(fontData.surface);
+        return;
+    }
+    if (!fontData.surface) {
+        LOG_ERROR("Cached font atlas {} could not be loaded, skipping it.",
+                  name);
+        return;
+    }
     auto textureIndex =
         mTextureManager.LoadTextureFromSurface(name, fontData.surface);
 
@@ -277,6 +292,9 @@ CPolice& CFontHandler::GetPolice(const std::string& name) {
     auto it = mPoliceNameToIndex.find(name);
     if (it != mPoliceNameToIndex.end()) {
         return mPolices[it->second];
+    }
+    if (mPolices.empty()) {
+        LOG_FATAL("No font is loaded, cannot draw text with font {}.", name);
     }
     LOG_ERROR("Police {} was not loaded and is probably missing from the "
               "assets. Using police {} instead.",
