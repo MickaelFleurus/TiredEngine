@@ -4,6 +4,7 @@
 #include "engine/component/UiComponents.h"
 #include "engine/core/SpriteAnimation.h"
 #include "engine/core/SpriteAnimationSystem.h"
+#include "engine/utils/ComponentParserRegistry.h"
 
 namespace {
 
@@ -116,6 +117,38 @@ TEST(SpriteAnimationTests, PlayRestartsOnlyWhenClipChanges) {
     EXPECT_EQ(played.clip, CStringId{"hit"});
     EXPECT_FLOAT_EQ(played.time, 0.0f);
     EXPECT_EQ(played.frame, 0u);
+}
+
+TEST(SpriteAnimationTests, AnimatorLoadsDisplaySettings) {
+    Component::CManager components;
+    const Core::SEntity entity{0, 0};
+    ComponentRegistry::Apply("SpriteAnimator", components, entity,
+                             nlohmann::json::parse(R"({
+        "animation": "heart", "clip": "fill",
+        "size": [96, 48], "anchor": [0.5, 0.5], "color": [1, 0, 0, 1]
+    })"));
+
+    const auto& animator =
+        components.GetPool<Component::SSpriteAnimator>().Get(entity);
+    EXPECT_EQ(animator.clip, CStringId{"fill"});
+    EXPECT_EQ(animator.size, glm::vec2(96.0f, 48.0f));
+    EXPECT_EQ(animator.anchor, glm::vec2(0.5f, 0.5f));
+    EXPECT_EQ(animator.color, glm::vec4(1.0f, 0.0f, 0.0f, 1.0f));
+}
+
+TEST(SpriteAnimationTests, AnimatorReplacesSpriteWhenLoaded) {
+    Component::CManager components;
+    const Core::SEntity entity{0, 0};
+    const auto sprite = nlohmann::json::parse(R"({"path": "heart/a.png"})");
+    const auto animator = nlohmann::json::parse(R"({"animation": "heart"})");
+
+    ComponentRegistry::Apply("SpriteRenderer", components, entity, sprite);
+    ComponentRegistry::Apply("SpriteAnimator", components, entity, animator);
+    EXPECT_FALSE(components.GetPool<Component::SSprite>().Has(entity));
+    EXPECT_TRUE(components.GetPool<Component::SSpriteAnimator>().Has(entity));
+
+    ComponentRegistry::Apply("SpriteRenderer", components, entity, sprite);
+    EXPECT_FALSE(components.GetPool<Component::SSprite>().Has(entity));
 }
 
 TEST(SpriteAnimationTests, SystemUsesLibraryAndClearsUnknownClips) {

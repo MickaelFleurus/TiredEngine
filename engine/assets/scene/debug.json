@@ -343,8 +343,11 @@
                 ]
             },
             "components": {
-                "SpriteRenderer": {
-                    "path": "heart/heart_7.png",
+                "SpriteAnimator": {
+                    "animation": "heart",
+                    "clip": "fill",
+                    "speed": 1.0,
+                    "playing": true,
                     "size": [
                         96.0,
                         96.0
@@ -360,12 +363,6 @@
                         1.0,
                         1.0
                     ]
-                },
-                "SpriteAnimator": {
-                    "animation": "heart",
-                    "clip": "fill",
-                    "speed": 1.0,
-                    "playing": true
                 }
             }
         }

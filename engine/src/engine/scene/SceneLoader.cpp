@@ -12,6 +12,20 @@
 #include "engine/utils/ComponentParserRegistry.h"
 #include "engine/utils/FileHandler.h"
 
+#ifdef EDITOR_MODE
+namespace {
+nlohmann::json
+SerializeSpriteDisplay(const Component::SSpriteDisplay& display) {
+    return {
+        {"size", {display.size.x, display.size.y}},
+        {"anchor", {display.anchor.x, display.anchor.y}},
+        {"maintainAspectRatio", display.maintainAspectRatio},
+        {"color",
+         {display.color.r, display.color.g, display.color.b, display.color.a}}};
+}
+} // namespace
+#endif
+
 namespace Scene {
 CSceneLoader::CSceneLoader(Core::CEngineLoop& engineLoop,
                            Utils::CFileHandler& fileHandler,
@@ -132,24 +146,21 @@ bool CSceneLoader::SaveCurrentScene() const {
 
         if (sprites.Has(entity)) {
             const auto& value = sprites.Get(entity);
-            components["SpriteRenderer"] = {
-                {"path", value.spriteName},
-                {"size", {value.size.x, value.size.y}},
-                {"anchor", {value.anchor.x, value.anchor.y}},
-                {"maintainAspectRatio", value.maintainAspectRatio},
-                {"color",
-                 {value.color.r, value.color.g, value.color.b, value.color.a}}};
+            auto data = SerializeSpriteDisplay(value);
+            data["path"] = value.spriteName;
+            components["SpriteRenderer"] = std::move(data);
         } else {
             components.erase("SpriteRenderer");
         }
 
         if (animators.Has(entity)) {
             const auto& value = animators.Get(entity);
-            components["SpriteAnimator"] = {
-                {"animation", value.animation.GetName()},
-                {"clip", value.clip.GetName()},
-                {"speed", value.speed},
-                {"playing", value.playing || value.finished}};
+            auto data = SerializeSpriteDisplay(value);
+            data["animation"] = value.animation.GetName();
+            data["clip"] = value.clip.GetName();
+            data["speed"] = value.speed;
+            data["playing"] = value.playing || value.finished;
+            components["SpriteAnimator"] = std::move(data);
         } else {
             components.erase("SpriteAnimator");
         }

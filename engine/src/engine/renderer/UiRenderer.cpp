@@ -113,9 +113,8 @@ glm::mat3 MakeLocal2D(glm::vec2 position, float rotation, glm::vec2 scale) {
 }
 
 Core::SScreenQuadInstance
-BuildSpriteQuad(const Component::SSprite& sprite, S2DTransform transform,
+BuildSpriteQuad(const Component::SSpriteDisplay& sprite, S2DTransform transform,
                 const Core::SSpriteRendering& spriteInfo) {
-
     const glm::vec2 naturalSize = spriteInfo.pixelSize;
     glm::vec2 size = naturalSize;
     const bool hasWidthOverride = sprite.size.x > 0.0f;
@@ -208,20 +207,26 @@ void CUiRenderer::Prepare() {
         }
     }
 
-    const auto& animators =
-        mComponentManager.GetPool<Component::SSpriteAnimator>();
     Component::CView spriteView{
         mComponentManager
             .GetPools<Component::SWorldTransform, Component::SSprite>()};
     for (auto it = spriteView.begin(); it != spriteView.end(); ++it) {
         const auto& [entity, xform, sprite] = *it;
-        const auto spriteInfo =
-            animators.Has(entity) && animators.Get(entity).current
-                ? animators.Get(entity).current
-                : mSpriteManager.GetSpriteInfo(sprite.spriteName);
-        if (spriteInfo) {
+        if (const auto info = mSpriteManager.GetSpriteInfo(sprite.spriteName)) {
+            mKeyedQuads.emplace_back(xform.position.z,
+                                     BuildSpriteQuad(sprite, xform, *info));
+        }
+    }
+
+    Component::CView animatorView{
+        mComponentManager.GetPools<Component::SWorldTransform,
+                                   Component::SSpriteAnimator>()};
+    for (auto it = animatorView.begin(); it != animatorView.end(); ++it) {
+        const auto& [entity, xform, animator] = *it;
+        if (animator.current) {
             mKeyedQuads.emplace_back(
-                xform.position.z, BuildSpriteQuad(sprite, xform, *spriteInfo));
+                xform.position.z,
+                BuildSpriteQuad(animator, xform, *animator.current));
         }
     }
 

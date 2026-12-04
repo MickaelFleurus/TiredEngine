@@ -79,14 +79,20 @@ bool EditText(Component::SText& text, const std::vector<std::string>& fonts) {
     return changed;
 }
 
-bool EditSprite(Component::SSprite& sprite,
-                const std::vector<std::string>& sprites) {
-    bool changed = PickString("Sprite", sprite.spriteName, sprites);
-    changed |= ImGui::DragFloat2("Size", &sprite.size.x, 1.0f, 0.0f, 8192.0f);
+bool EditSpriteDisplay(Component::SSpriteDisplay& sprite) {
+    bool changed =
+        ImGui::DragFloat2("Size", &sprite.size.x, 1.0f, 0.0f, 8192.0f);
     changed |= ImGui::DragFloat2("Anchor", &sprite.anchor.x, 0.01f);
     changed |= ImGui::ColorEdit4("Color", &sprite.color.x);
     changed |=
         ImGui::Checkbox("Keep aspect ratio", &sprite.maintainAspectRatio);
+    return changed;
+}
+
+bool EditSprite(Component::SSprite& sprite,
+                const std::vector<std::string>& sprites) {
+    bool changed = PickString("Sprite", sprite.spriteName, sprites);
+    changed |= EditSpriteDisplay(sprite);
     return changed;
 }
 
@@ -132,6 +138,7 @@ bool EditAnimator(Component::SSpriteAnimator& animator,
         changed = true;
     }
     changed |= ImGui::DragFloat("Speed", &animator.speed, 0.01f, -10.0f, 10.0f);
+    changed |= EditSpriteDisplay(animator);
 
     const auto* clip = library.FindClip(animator.animation, animator.clip);
     if (!clip) {
@@ -372,21 +379,22 @@ void CEntityPanel::DrawAddComponent(Core::SEntity entity,
     auto& texts = mComponents.GetPool<Component::SText>();
     auto& spritePool = mComponents.GetPool<Component::SSprite>();
     auto& animators = mComponents.GetPool<Component::SSpriteAnimator>();
-    if (texts.Has(entity) && spritePool.Has(entity) && animators.Has(entity)) {
+    const bool hasVisual = spritePool.Has(entity) || animators.Has(entity);
+    if (texts.Has(entity) && hasVisual) {
         return;
     }
     if (ImGui::Button("Add component")) {
         ImGui::OpenPopup("Add component");
     }
     if (ImGui::BeginPopup("Add component")) {
-        if (!spritePool.Has(entity) && ImGui::MenuItem("Sprite")) {
+        if (!hasVisual && ImGui::MenuItem("Sprite")) {
             auto& sprite = spritePool.Create(entity);
             if (!sprites.empty()) {
                 sprite.spriteName = sprites.front();
             }
             sprite.maintainAspectRatio = true;
         }
-        if (!animators.Has(entity) && ImGui::MenuItem("Animator")) {
+        if (!hasVisual && ImGui::MenuItem("Animator")) {
             const auto animations = GetAnimationNames();
             auto& animator = animators.Create(entity);
             if (!animations.empty()) {
@@ -397,9 +405,7 @@ void CEntityPanel::DrawAddComponent(Core::SEntity entity,
                     animator.clip = CStringId{clips.front()};
                 }
             }
-            if (!spritePool.Has(entity)) {
-                spritePool.Create(entity).maintainAspectRatio = true;
-            }
+            animator.maintainAspectRatio = true;
         }
         if (!texts.Has(entity) && ImGui::MenuItem("Text")) {
             auto& text = texts.Create(entity);
