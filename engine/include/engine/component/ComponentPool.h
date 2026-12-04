@@ -25,8 +25,13 @@ class CPool : public IPool {
 public:
     CPool() = default;
 
+    // Creates the entity's component, or returns the existing one (the
+    // arguments are then ignored): an entity has at most one T.
     template <typename... Args>
     T& Create(Core::SEntity entity, Args... args) {
+        if (Has(entity)) {
+            return mData[mEntityToDataId[entity.id]];
+        }
         if (entity.id >= mEntityToDataId.size())
             mEntityToDataId.resize(entity.id + 1, kInvalidId);
 
