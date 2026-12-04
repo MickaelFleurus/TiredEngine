@@ -21,7 +21,7 @@ bool CompareIgnoreCase(std::string_view str1, std::string_view str2) {
 std::string ToLowercase(std::string_view str1) {
     std::string out;
     std::transform(str1.cbegin(), str1.cend(), std::back_inserter(out),
-                   std::tolower);
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
     return out;
 }
 } // namespace Utils

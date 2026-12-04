@@ -1,5 +1,7 @@
 #pragma once
 
+#include <condition_variable>
+#include <mutex>
 #include <vector>
 
 #include "engine/thread/Worker.h"
