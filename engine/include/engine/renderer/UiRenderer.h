@@ -1,5 +1,8 @@
 #pragma once
 
+#include <utility>
+#include <vector>
+
 #include "engine/core/DataTypes.h"
 #include "engine/renderer/MaterialStructures.h"
 
@@ -57,6 +60,7 @@ private:
     Renderer::CTextureManager& mTextureManager;
     Renderer::CSpriteManager& mSpriteManager;
     std::vector<Core::SScreenQuadInstance> mInstances;
+    std::vector<std::pair<float, Core::SScreenQuadInstance>> mKeyedQuads;
     Core::PC::SUiPushConstants mPushConstants;
     Vulkan::CHostBuffer& mInstanceBuffer;
     Renderer::SPipelineDescriptors mUiPipelineDescriptors;

@@ -1,5 +1,6 @@
 #include "engine/renderer/UiRenderer.h"
 
+#include <algorithm>
 #include <filesystem>
 
 #include "engine/component/ComponentManager2.h"
@@ -193,6 +194,7 @@ CUiRenderer::CUiRenderer(
 
 void CUiRenderer::Prepare() {
     mInstances.clear();
+    mKeyedQuads.clear();
     Component::CView textView{
         mComponentManager
             .GetPools<Component::SLocalTransform, Component::SText>()};
@@ -205,8 +207,9 @@ void CUiRenderer::Prepare() {
                 mFontHandler.GetPolice(text.fontName));
             t.dirty = false;
         });
-        mInstances.insert(mInstances.end(), text.cachedGlyphs.begin(),
-                          text.cachedGlyphs.end());
+        for (const auto& glyph : text.cachedGlyphs) {
+            mKeyedQuads.emplace_back(transform.position.z, glyph);
+        }
     }
 
     Component::CView spriteView{
@@ -218,8 +221,15 @@ void CUiRenderer::Prepare() {
         const auto instance =
             BuildSpriteQuad(sprite, xform, mSpriteManager, mTextureManager);
         if (instance) {
-            mInstances.push_back(*instance);
+            mKeyedQuads.emplace_back(xform.position.z, *instance);
         }
+    }
+
+    std::ranges::stable_sort(mKeyedQuads, {}, [](const auto& keyedQuad) {
+        return keyedQuad.first;
+    });
+    for (const auto& [drawOrder, quad] : mKeyedQuads) {
+        mInstances.push_back(quad);
     }
 }
 

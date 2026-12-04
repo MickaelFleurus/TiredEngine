@@ -51,7 +51,9 @@ bool PickString(const char* label, std::string& value,
 }
 
 bool EditTransform(Component::SLocalTransform& transform) {
-    bool changed = ImGui::DragFloat3("Position", &transform.position.x, 1.0f);
+    bool changed = ImGui::DragFloat2("Position", &transform.position.x, 1.0f);
+    changed |= ImGui::DragFloat("Draw order", &transform.position.z, 0.1f);
+    ImGui::SetItemTooltip("Higher values are drawn in front");
     glm::vec3 euler = glm::degrees(glm::eulerAngles(transform.rotation));
     if (ImGui::DragFloat3("Rotation", &euler.x, 0.5f)) {
         transform.rotation = glm::quat(glm::radians(euler));
