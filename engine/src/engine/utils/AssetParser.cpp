@@ -30,19 +30,18 @@ std::optional<fs::path> SearchMetaFile(fs::path filePath) {
     return std::nullopt;
 }
 
-std::pair<std::uint64_t, std::uint64_t> GetFolderSize(fs::path path) {
-    std::uint64_t size = 0;
+// Number and total size of the regular files directly inside `path`
+// (subfolders are not included).
+std::pair<std::uint64_t, std::uint64_t> MeasureFolderFiles(const fs::path& path) {
     std::uint64_t count = 0;
-
-    for (const auto& entry : fs::recursive_directory_iterator(path)) {
-
-        // Only count and measure regular files (skip folders, symlinks, etc.)
+    std::uint64_t size = 0;
+    for (const auto& entry : fs::directory_iterator(path)) {
         if (entry.is_regular_file()) {
-            size += entry.file_size(); // size in bytes
-            count++;
+            ++count;
+            size += entry.file_size();
         }
     }
-    return std::make_pair(size, count);
+    return {count, size};
 }
 
 constexpr std::array<std::string_view, 5> kAssetExtensions{
@@ -105,18 +104,23 @@ void CAssetParser::InitializeMonitoredFolders() {
 }
 
 void CAssetParser::ParseMonitoredFolder(fs::path p) {
+    // The log folder changes on every log line and holds no assets.
+    const auto logFolder =
+        (fs::path(mFileHandler.GetTempFolder()) / "logs").lexically_normal();
     std::vector<fs::path> toExplore;
-    std::uint64_t size = 0;
-    std::uint64_t count = 0;
     for (const auto& item : std::filesystem::directory_iterator(p)) {
-        if (item.is_directory()) {
+        if (item.is_directory() &&
+            item.path().lexically_normal() != logFolder) {
             toExplore.push_back(item);
-        } else if (item.is_regular_file()) {
-            count++;
-            size += item.file_size(); // size in bytes
         }
     }
-    mMonitoredFolders.push_back({p, fs::last_write_time(p), size, count});
+    // Subfolders are monitored on their own, so only this folder's files
+    // are measured here, the same way HasFoldersChanged measures them.
+    const auto [fileCount, folderSize] = MeasureFolderFiles(p);
+    mMonitoredFolders.push_back({.path = p,
+                                 .lastWriteTime = fs::last_write_time(p),
+                                 .fileCount = fileCount,
+                                 .folderSize = folderSize});
     for (const auto& folder : toExplore) {
         ParseMonitoredFolder(folder);
     }
@@ -131,10 +135,9 @@ bool CAssetParser::HasFoldersChanged() const {
             return true; // Folder modified
         }
 
-        auto sizeCountFolder = GetFolderSize(folder.path);
-        if (sizeCountFolder.first != folder.folderSize ||
-            sizeCountFolder.second != folder.fileCount) {
-            return true;
+        const auto [fileCount, folderSize] = MeasureFolderFiles(folder.path);
+        if (fileCount != folder.fileCount || folderSize != folder.folderSize) {
+            return true; // A file was added, removed or resized
         }
     }
     return false;
@@ -143,8 +146,7 @@ bool CAssetParser::HasFoldersChanged() const {
 void CAssetParser::CheckAndUpdateAssets() {
     if (HasFoldersChanged()) {
         mAssets.clear();
-        Parse(); // Re-parse everything
-        InitializeMonitoredFolders();
+        InitializeMonitoredFolders(); // also re-parses everything
     }
 }
 
