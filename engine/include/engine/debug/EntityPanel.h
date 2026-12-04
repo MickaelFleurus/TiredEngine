@@ -1,6 +1,7 @@
 #pragma once
 
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -38,6 +39,10 @@ public:
 
 private:
     void DrawList();
+    void DrawTree(const std::vector<Core::SEntity>& entities);
+    bool DrawNode(Core::SEntity entity,
+                  std::span<const Core::SEntity> children);
+    void DrawParent(Core::SEntity entity);
     void DrawInspector(Core::SEntity entity);
     void DrawName(Core::SEntity entity);
     void DrawDelete(Core::SEntity entity);
@@ -47,6 +52,10 @@ private:
     std::vector<std::string> GetSpriteNames() const;
     std::vector<std::string> GetFontNames() const;
 
+    std::optional<Core::SEntity> GetParent(Core::SEntity entity);
+    bool IsSelfOrDescendant(Core::SEntity candidate, Core::SEntity ancestor);
+    void SetParent(Core::SEntity entity,
+                   std::optional<Core::SEntity> newParent);
     void Rename(Core::SEntity entity, const std::string& name);
     void Delete(Core::SEntity entity);
 
