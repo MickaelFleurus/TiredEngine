@@ -72,7 +72,11 @@ bool CEngineLoop::Run() {
             std::chrono::duration<float>(currentTime - mLastFrameTime).count();
         mLastFrameTime = currentTime;
 
+#ifdef EDITOR_MODE
+        mInputHandler.Update(mDebugUi->WantsKeyboard());
+#else
         mInputHandler.Update();
+#endif
         GameLoop(deltaTime);
         if (mCurrentScene) {
             mCurrentScene->Update(deltaTime);

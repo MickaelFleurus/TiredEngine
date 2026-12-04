@@ -9,7 +9,7 @@ class CInputHandler {
 public:
     CInputHandler();
     void HandleEvent(SDL_Event* event);
-    void Update();
+    void Update(bool keyboardCaptured = false);
     void Swap();
 
 private:

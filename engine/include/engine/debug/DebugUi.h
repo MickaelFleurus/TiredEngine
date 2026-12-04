@@ -34,6 +34,7 @@ public:
     }
 
     void HandleEvent(const SDL_Event& event);
+    bool WantsKeyboard() const;
     void BuildFrame();
     void Render(VkCommandBuffer cmd);
 

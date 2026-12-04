@@ -28,11 +28,11 @@ CInputHandler::CInputHandler() {
     mInputStateWatcher.mPreviousButtonStates = mInputStateWatcher.mButtonStates;
 }
 
-void CInputHandler::Update() {
+void CInputHandler::Update(bool keyboardCaptured) {
     auto keyboardState = SDL_GetKeyboardState(nullptr);
     for (const auto button : buttonList) {
         mInputStateWatcher.mButtonStates[button] =
-            keyboardState[GetButtonKey(button)];
+            !keyboardCaptured && keyboardState[GetButtonKey(button)];
     }
 }
 

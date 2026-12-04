@@ -57,6 +57,10 @@ void CDebugUi::HandleEvent(const SDL_Event& event) {
     }
 }
 
+bool CDebugUi::WantsKeyboard() const {
+    return ImGui::GetIO().WantCaptureKeyboard;
+}
+
 void CDebugUi::BuildFrame() {
     ImGui_ImplVulkan_NewFrame();
     ImGui_ImplSDL3_NewFrame();
