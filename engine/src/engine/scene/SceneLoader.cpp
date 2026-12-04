@@ -4,6 +4,7 @@
 #include <fstream>
 #include <system_error>
 
+#include "engine/component/TransformAnimatorComponent.h"
 #include "engine/component/TransformComponent.h"
 #include "engine/component/UiComponents.h"
 #include "engine/core/EngineLoop.h"
@@ -22,6 +23,40 @@ SerializeSpriteDisplay(const Component::SSpriteDisplay& display) {
         {"maintainAspectRatio", display.maintainAspectRatio},
         {"color",
          {display.color.r, display.color.g, display.color.b, display.color.a}}};
+}
+template <typename T, typename Write>
+nlohmann::json SerializeKeys(const std::vector<Core::SKey<T>>& keys,
+                             Write write) {
+    nlohmann::json result = nlohmann::json::array();
+    for (const auto& key : keys) {
+        result.push_back({{"time", key.time},
+                          {"value", write(key.value)},
+                          {"ease", Core::EaseName(key.ease)}});
+    }
+    return result;
+}
+
+nlohmann::json
+SerializeTransformAnimator(const Component::STransformAnimator& animator) {
+    const auto vector = [](const glm::vec3& v) {
+        return nlohmann::json{v.x, v.y, v.z};
+    };
+    nlohmann::json data = {{"playback", Core::PlaybackName(animator.playback)},
+                           {"relative", animator.relative},
+                           {"speed", animator.speed},
+                           {"playing", animator.playing || animator.finished}};
+    const auto& tracks = animator.tracks;
+    if (!tracks.position.empty()) {
+        data["position"] = SerializeKeys(tracks.position, vector);
+    }
+    if (!tracks.rotation.empty()) {
+        data["rotation"] =
+            SerializeKeys(tracks.rotation, [](float v) { return v; });
+    }
+    if (!tracks.scale.empty()) {
+        data["scale"] = SerializeKeys(tracks.scale, vector);
+    }
+    return data;
 }
 } // namespace
 #endif
@@ -104,6 +139,8 @@ bool CSceneLoader::SaveCurrentScene() const {
     auto& sprites = mComponentManager.GetPool<Component::SSprite>();
     auto& texts = mComponentManager.GetPool<Component::SText>();
     auto& animators = mComponentManager.GetPool<Component::SSpriteAnimator>();
+    auto& transformAnimators =
+        mComponentManager.GetPool<Component::STransformAnimator>();
 
     for (const auto& entity : entities) {
         nlohmann::json entityData = nlohmann::json::object();
@@ -116,7 +153,11 @@ bool CSceneLoader::SaveCurrentScene() const {
         entityData.erase("parent");
 
         if (localTransforms.Has(entity)) {
-            const auto& transform = localTransforms.Get(entity);
+            const bool animated = transformAnimators.Has(entity) &&
+                                  transformAnimators.Get(entity).rest;
+            const auto& transform = animated
+                                        ? *transformAnimators.Get(entity).rest
+                                        : localTransforms.Get(entity);
             const auto& p = transform.position;
             const auto& r = transform.rotation;
             const auto& s = transform.scale;
@@ -163,6 +204,13 @@ bool CSceneLoader::SaveCurrentScene() const {
             components["SpriteAnimator"] = std::move(data);
         } else {
             components.erase("SpriteAnimator");
+        }
+
+        if (transformAnimators.Has(entity)) {
+            components["TransformAnimator"] =
+                SerializeTransformAnimator(transformAnimators.Get(entity));
+        } else {
+            components.erase("TransformAnimator");
         }
 
         if (texts.Has(entity)) {
