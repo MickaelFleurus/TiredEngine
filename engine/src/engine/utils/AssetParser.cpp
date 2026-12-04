@@ -144,6 +144,14 @@ bool CAssetParser::HasFoldersChanged() const {
 }
 
 void CAssetParser::CheckAndUpdateAssets() {
+    // Called every frame, but checking stats every monitored folder and file
+    // on disk: once a second is plenty for hot reload.
+    const auto now = std::chrono::steady_clock::now();
+    if (now - mLastCheck < std::chrono::seconds(1)) {
+        return;
+    }
+    mLastCheck = now;
+
     if (HasFoldersChanged()) {
         mAssets.clear();
         InitializeMonitoredFolders(); // also re-parses everything

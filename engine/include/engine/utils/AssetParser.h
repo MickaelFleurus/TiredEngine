@@ -1,4 +1,5 @@
 #pragma once
+#include <chrono>
 #include <filesystem>
 #include <optional>
 
@@ -34,6 +35,7 @@ private:
     };
 
     std::vector<SFolderState> mMonitoredFolders;
+    std::chrono::steady_clock::time_point mLastCheck{};
 
     bool HasFoldersChanged() const;
 };
