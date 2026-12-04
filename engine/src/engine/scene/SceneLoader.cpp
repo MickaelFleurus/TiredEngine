@@ -95,7 +95,7 @@ bool CSceneLoader::SaveCurrentScene() const {
             original->second.first == entity.generation) {
             entityData = original->second.second;
         }
-        entityData["name"] = entity.name.GetName();
+        entityData["name"] = mEntityManager.GetName(entity).GetName();
         entityData.erase("parent");
 
         if (localTransforms.Has(entity)) {

@@ -18,9 +18,11 @@ SEntity CEntityManager::Create(CStringId name) {
     } else {
         index = static_cast<uint32_t>(mEntityGeneration.size());
         mEntityGeneration.push_back(0);
+        mNames.emplace_back();
     }
     mEntityNames[name] = index;
-    SEntity entity{name, index, mEntityGeneration[index]};
+    mNames[index] = name;
+    SEntity entity{index, mEntityGeneration[index]};
 
     auto& localTransformPool =
         mComponentManager.GetPool<Component::SLocalTransform>();
@@ -31,7 +33,7 @@ SEntity CEntityManager::Create(CStringId name) {
     return entity;
 }
 
-bool CEntityManager::Rename(SEntity& entity, const std::string& name) {
+bool CEntityManager::Rename(SEntity entity, const std::string& name) {
     if (!IsAlive(entity) || name.empty()) {
         return false;
     }
@@ -42,16 +44,20 @@ bool CEntityManager::Rename(SEntity& entity, const std::string& name) {
         return false;
     }
 
-    const auto oldName = entity.name;
-    const auto current = mEntityNames.find(oldName);
+    const auto current = mEntityNames.find(mNames[entity.id]);
     if (current == mEntityNames.end() || current->second != entity.id) {
         return false;
     }
 
     mEntityNames.erase(current);
     mEntityNames.emplace(newName, entity.id);
-    entity.name = newName;
+    mNames[entity.id] = newName;
     return true;
+}
+
+const CStringId& CEntityManager::GetName(SEntity entity) const {
+    static const CStringId kNoName{};
+    return IsAlive(entity) ? mNames[entity.id] : kNoName;
 }
 
 void CEntityManager::Destroy(SEntity e) {
@@ -59,12 +65,8 @@ void CEntityManager::Destroy(SEntity e) {
         return;
     }
     mComponentManager.DestroyComponents(e);
-    const auto it =
-        std::find_if(mEntityNames.begin(), mEntityNames.end(),
-                     [&e](const auto& item) { return item.second == e.id; });
-    if (it != mEntityNames.end()) {
-        mEntityNames.erase(it);
-    }
+    mEntityNames.erase(mNames[e.id]);
+    mNames[e.id] = CStringId{};
     mEntityGeneration[e.id]++;
     mFreeIndices.push_back(e.id);
 }
@@ -78,7 +80,7 @@ std::optional<SEntity> CEntityManager::GetEntity(CStringId name) const {
     auto it = mEntityNames.find(name);
     if (it != mEntityNames.end()) {
         uint32_t index = it->second;
-        return SEntity{name, index, mEntityGeneration[index]};
+        return SEntity{index, mEntityGeneration[index]};
     }
     return std::nullopt;
 }
@@ -88,7 +90,7 @@ std::vector<SEntity> CEntityManager::GetEntities() const {
     entities.reserve(mEntityNames.size());
     for (const auto& [name, id] : mEntityNames) {
         if (id < mEntityGeneration.size()) {
-            entities.push_back({name, id, mEntityGeneration[id]});
+            entities.push_back({id, mEntityGeneration[id]});
         }
     }
     return entities;

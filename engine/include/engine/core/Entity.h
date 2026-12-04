@@ -3,16 +3,16 @@
 #include <cstdint>
 #include <limits>
 
-#include "engine/utils/StringId.h"
-
 namespace Core {
+// A handle to an entity. Its name lives in CEntityManager (GetName), so a
+// rename is seen by every copy of the handle.
 struct SEntity {
-    CStringId name;
     uint32_t id;
     uint32_t generation;
+
+    bool operator==(const SEntity&) const = default;
 };
 
-constexpr SEntity kNullEntity{CStringId{},
-                              std::numeric_limits<uint32_t>().max(),
+constexpr SEntity kNullEntity{std::numeric_limits<uint32_t>().max(),
                               std::numeric_limits<uint32_t>().max()};
 } // namespace Core

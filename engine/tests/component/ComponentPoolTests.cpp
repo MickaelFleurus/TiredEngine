@@ -9,7 +9,7 @@ namespace {
 
 TEST(ComponentPoolTests, CreateReturnsTheExistingComponent) {
     Component::CPool<int> pool;
-    const Core::SEntity entity{CStringId{"E"}, 0, 0};
+    const Core::SEntity entity{0, 0};
     pool.Create(entity) = 7;
     EXPECT_EQ(pool.Create(entity), 7);
     EXPECT_EQ(pool.Size(), 1u);
@@ -27,6 +27,32 @@ TEST(ComponentPoolTests, LoadedTransformDoesNotDuplicateTheDefaultOne) {
     auto& pool = components.GetPool<Component::SLocalTransform>();
     EXPECT_EQ(pool.Size(), 1u);
     EXPECT_EQ(pool.Get(entity).position.x, 1.0f);
+}
+
+} // namespace
+
+namespace {
+
+TEST(EntityManagerTests, RenameIsSeenThroughEveryHandle) {
+    Component::CManager components;
+    Core::CEntityManager entities(components);
+    const auto entity = entities.Create(CStringId{"Old"});
+    const auto copy = entity;
+    components.GetPool<Component::SLocalTransform>(); // pools hold handles too
+
+    ASSERT_TRUE(entities.Rename(entity, "New"));
+    EXPECT_EQ(entities.GetName(copy).GetName(), "New");
+    EXPECT_EQ(entities.GetEntity(CStringId{"New"}), entity);
+    EXPECT_FALSE(entities.GetEntity(CStringId{"Old"}).has_value());
+}
+
+TEST(EntityManagerTests, DestroyedEntityHasNoName) {
+    Component::CManager components;
+    Core::CEntityManager entities(components);
+    const auto entity = entities.Create(CStringId{"Gone"});
+    entities.Destroy(entity);
+    EXPECT_TRUE(entities.GetName(entity).GetName().empty());
+    EXPECT_FALSE(entities.GetEntity(CStringId{"Gone"}).has_value());
 }
 
 } // namespace
