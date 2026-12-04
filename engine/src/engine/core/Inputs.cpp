@@ -15,9 +15,12 @@ CInputs::~CInputs() {
     SDL_QuitSubSystem(SDL_INIT_EVENTS);
 }
 
-bool CInputs::Poll() {
+bool CInputs::Poll(const std::function<void(const SDL_Event&)>& onEvent) {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
+        if (onEvent) {
+            onEvent(e);
+        }
         if (e.type == SDL_EVENT_QUIT) {
             return false;
         }

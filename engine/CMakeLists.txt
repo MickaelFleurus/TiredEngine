@@ -1,4 +1,7 @@
 file (GLOB_RECURSE Angine_SRC src/engine/*/*.cpp)
+if(NOT TIRED_EDITOR)
+    list(FILTER Angine_SRC EXCLUDE REGEX "/src/engine/debug/")
+endif()
 add_library(Angine_LIB STATIC ${Angine_SRC})
 
 target_link_libraries(Angine_LIB PUBLIC 
@@ -16,6 +19,9 @@ target_link_libraries(Angine_LIB PUBLIC
     fastgltf::fastgltf
     TiredPackerReadingLib
 )
+if(TIRED_EDITOR)
+    target_link_libraries(Angine_LIB PUBLIC imgui)
+endif()
 
 # On macOS, link required frameworks for MoltenVK
 if(APPLE)

@@ -19,6 +19,7 @@ include(SPIRV-Reflect)
 include(yaml-cpp)
 include(VMA)
 include(fastgltf)
+include(ImGui)
 
 function(setup_dependencies)
     # Base dependencies first (no external deps)
@@ -41,6 +42,9 @@ function(setup_dependencies)
     # SDL libraries
     setup_sdl3()
     setup_sdl3_image() # depends on SDL3
+    if(TIRED_EDITOR)
+        setup_imgui()      # depends on SDL3
+    endif()
     
     
     # Font/text libraries that depend on FreeType

@@ -7,6 +7,11 @@
 #include "engine/system/System.h"
 #include "engine/vulkan/VulkanContext.h"
 
+#ifdef EDITOR_MODE
+#include "engine/debug/EntityPanel.h"
+#include "engine/debug/StatsPanel.h"
+#endif
+
 namespace Core {
 
 CEngineLoop::CEngineLoop(System::CSystem& system, Vulkan::SContext& context,
@@ -33,6 +38,12 @@ CEngineLoop::CEngineLoop(System::CSystem& system, Vulkan::SContext& context,
                   mCameraManager.GetCameraUI())
     , mInputs()
     , mLastFrameTime(std::chrono::high_resolution_clock::now()) {
+#ifdef EDITOR_MODE
+    mDebugUi = std::make_unique<Debug::CDebugUi>(context, swapchain);
+    mDebugUi->AddPanel<Debug::CStatsPanel>(mEntityManager, mComponentManager);
+    mDebugUi->AddPanel<Debug::CEntityPanel>(mEntityManager,
+                                            mComponentManager);
+#endif
 }
 
 CEngineLoop::~CEngineLoop() = default;
@@ -48,7 +59,14 @@ Scene::CAbstractScene* CEngineLoop::GetCurrentScene() const {
 
 bool CEngineLoop::Run() {
     mSpriteManager.Load();
-    while (mInputs.Poll()) {
+#ifdef EDITOR_MODE
+    const auto onEvent = [this](const SDL_Event& e) {
+        mDebugUi->HandleEvent(e);
+    };
+#else
+    const std::function<void(const SDL_Event&)> onEvent;
+#endif
+    while (mInputs.Poll(onEvent)) {
         auto currentTime = std::chrono::high_resolution_clock::now();
         const float deltaTime =
             std::chrono::duration<float>(currentTime - mLastFrameTime).count();
@@ -61,9 +79,10 @@ bool CEngineLoop::Run() {
         }
         mUiRenderer.Prepare();
         mUiRenderer.Update();
+#ifdef EDITOR_MODE
+        mDebugUi->BuildFrame();
+#endif
 
-        // The UI is drawn straight into the swapchain image (it used to go
-        // through an offscreen target shown in an ImGui window).
         if (mWindow.BeginRender()) {
             if (mCurrentScene) {
                 mWindow.Render(*mCurrentScene);
@@ -71,6 +90,9 @@ bool CEngineLoop::Run() {
             auto cmd =
                 mSwapchain.GetCommandBuffer(mWindow.GetImageIndex().value());
             mUiRenderer.Render(cmd);
+#ifdef EDITOR_MODE
+            mDebugUi->Render(cmd);
+#endif
 
             mWindow.EndRender();
         }

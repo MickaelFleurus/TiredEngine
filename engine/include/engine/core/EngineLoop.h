@@ -20,6 +20,10 @@
 #include "engine/vulkan/BufferHandler.h"
 #include "engine/vulkan/VulkanRendering.h"
 
+#ifdef EDITOR_MODE
+#include "engine/debug/DebugUi.h"
+#endif
+
 namespace Vulkan {
 struct SContext;
 } // namespace Vulkan
@@ -74,5 +78,8 @@ protected:
     std::unique_ptr<Scene::CAbstractScene> mCurrentScene;
     std::unique_ptr<Scene::CAbstractScene> mPendingScene;
     std::chrono::time_point<std::chrono::high_resolution_clock> mLastFrameTime;
+#ifdef EDITOR_MODE
+    std::unique_ptr<Debug::CDebugUi> mDebugUi;
+#endif
 };
 } // namespace Core

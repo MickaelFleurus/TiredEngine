@@ -14,6 +14,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON) #Clang feature
 option(EDITOR_MODE "Build with editor/debug features" ON)
 if(EDITOR_MODE OR CMAKE_BUILD_TYPE STREQUAL "Debug")
     add_compile_definitions(EDITOR_MODE)
+    set(TIRED_EDITOR ON)
 endif()
 
 add_compile_definitions($<$<CONFIG:Debug>:DEBUG_BUILD>)
