@@ -35,6 +35,9 @@ public:
     virtual ~CSceneLoader() = default;
 
     void LoadSceneFromFile(const std::filesystem::path& path);
+    const std::filesystem::path& GetCurrentScenePath() const {
+        return mCurrentScenePath;
+    }
 #ifdef EDITOR_MODE
     bool SaveCurrentScene() const;
 #endif
