@@ -14,7 +14,6 @@ CEngineLoop::CEngineLoop(System::CSystem& system, Vulkan::SContext& context,
     : mContext(context)
     , mSwapchain(swapchain)
     , mVulkanRendering(context, swapchain)
-    , mViewportTarget(context, swapchain, mVulkanRendering)
     , mAssetParser(system.GetAssetParser())
     , mCameraManager(system.GetFileHandler())
     , mBufferHandler(mContext)
@@ -32,8 +31,7 @@ CEngineLoop::CEngineLoop(System::CSystem& system, Vulkan::SContext& context,
                   mSpriteManager, system, mBufferHandler.GetUiInstancesBuffer(),
                   mPipelineFactory, mEntityManager,
                   mCameraManager.GetCameraUI())
-    , mOverlordManager(context, swapchain, mVulkanRendering)
-    , mInputs(mOverlordManager)
+    , mInputs()
     , mLastFrameTime(std::chrono::high_resolution_clock::now()) {
 }
 
@@ -61,22 +59,15 @@ bool CEngineLoop::Run() {
         mUiRenderer.Prepare();
         mUiRenderer.Update();
 
-        mViewportTarget.ApplyPendingResize();
-        if (auto viewportCmd = mViewportTarget.BeginRender();
-            viewportCmd != VK_NULL_HANDLE) {
-            mUiRenderer.Render(viewportCmd);
-            mViewportTarget.EndRender();
-        }
-
-        mOverlordManager.PrepareRender(mWindow.GetSDLWindow());
-
+        // The UI is drawn straight into the swapchain image (it used to go
+        // through an offscreen target shown in an ImGui window).
         if (mWindow.BeginRender()) {
             if (mCurrentScene) {
                 mWindow.Render(*mCurrentScene);
             }
             auto cmd =
                 mSwapchain.GetCommandBuffer(mWindow.GetImageIndex().value());
-            mOverlordManager.Render(cmd);
+            mUiRenderer.Render(cmd);
 
             mWindow.EndRender();
         }

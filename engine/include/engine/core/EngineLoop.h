@@ -8,7 +8,6 @@
 #include "engine/core/Inputs.h"
 #include "engine/core/MeshFactory.h"
 #include "engine/core/MeshManager.h"
-#include "engine/debug/OverlordManager.h"
 #include "engine/font/FontHandler.h"
 #include "engine/input/InputHandler.h"
 #include "engine/material/MaterialFactory.h"
@@ -19,7 +18,6 @@
 #include "engine/renderer/Window.h"
 #include "engine/thread/Pool.h"
 #include "engine/vulkan/BufferHandler.h"
-#include "engine/vulkan/ViewportTarget.h"
 #include "engine/vulkan/VulkanRendering.h"
 
 namespace Vulkan {
@@ -56,7 +54,6 @@ protected:
     Vulkan::SContext& mContext;
     Vulkan::CSwapchain& mSwapchain;
     Vulkan::CVulkanRendering mVulkanRendering;
-    Vulkan::CViewportTarget mViewportTarget;
     CAssetParser& mAssetParser;
     Core::CCameraManager mCameraManager;
     Vulkan::CBufferHandler mBufferHandler;
@@ -72,7 +69,6 @@ protected:
     Renderer::CWindow mWindow;
     Renderer::CUiRenderer mUiRenderer;
 
-    Debug::COverlordManager mOverlordManager;
     CInputs mInputs;
     Input::CInputHandler mInputHandler;
     std::unique_ptr<Scene::CAbstractScene> mCurrentScene;

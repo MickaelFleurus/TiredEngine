@@ -5,7 +5,6 @@ include(zlib)
 include(PNGLib)
 include(SDL3)
 include(SDL3_image)
-include(ImGui)
 include(glm)
 include(MagicEnum)
 include(GoogleTest)
@@ -20,7 +19,6 @@ include(SPIRV-Reflect)
 include(yaml-cpp)
 include(VMA)
 include(fastgltf)
-include(ImGuizmo)
 
 function(setup_dependencies)
     # Base dependencies first (no external deps)
@@ -44,9 +42,6 @@ function(setup_dependencies)
     setup_sdl3()
     setup_sdl3_image() # depends on SDL3
     
-    # Libraries that depend on SDL/graphics
-    setup_imgui()       # depends on SDL3
-    setup_imguizmo()
     
     # Font/text libraries that depend on FreeType
     setup_msdfgen()     # depends on FreeType

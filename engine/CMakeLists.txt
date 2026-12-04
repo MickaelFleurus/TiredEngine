@@ -3,7 +3,6 @@ add_library(Angine_LIB STATIC ${Angine_SRC})
 
 target_link_libraries(Angine_LIB PUBLIC 
     SDL3::SDL3 
-    imgui 
     glm::glm 
     magic_enum::magic_enum 
     nlohmann_json::nlohmann_json 
@@ -16,7 +15,6 @@ target_link_libraries(Angine_LIB PUBLIC
     spirv-reflect-static
     fastgltf::fastgltf
     TiredPackerReadingLib
-    imguizmo
 )
 
 # On macOS, link required frameworks for MoltenVK
