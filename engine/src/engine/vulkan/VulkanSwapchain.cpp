@@ -75,6 +75,10 @@ const std::vector<VkImageView>& CSwapchain::GetImageViews() const {
     return mImageViews;
 }
 
+VkImage CSwapchain::GetDepthImage() const {
+    return mDepthBuffer.image;
+}
+
 VkImageView CSwapchain::GetDepthView() const {
     return mDepthBuffer.view;
 }

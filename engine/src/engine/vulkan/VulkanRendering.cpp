@@ -175,7 +175,7 @@ void CVulkanRendering::BeginRenderPass(uint32_t index, VkViewport viewport,
                                        VkRect2D scissor) {
 
     VkImage swapImage = mSwapchain.GetImages()[index];
-    VkImageView depthImage = mSwapchain.GetDepthView();
+    VkImage depthImage = mSwapchain.GetDepthImage();
     VkImageView swapView = mSwapchain.GetImageViews()[index];
 
     VkDevice device = mContext.device;
@@ -224,16 +224,19 @@ void CVulkanRendering::BeginRenderPass(uint32_t index, VkViewport viewport,
                     VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                     VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
 
-    // (B) depth: UNDEFINED -> DEPTH_ATTACHMENT_OPTIMAL
-    // transitionImage(commandBuffer, depthImage, VK_IMAGE_LAYOUT_UNDEFINED,
-    //                 VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
-    //                 VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
-    //                     VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
-    //                 0,
-    //                 VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
-    //                     VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
-    //                 VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
-    //                 VK_IMAGE_ASPECT_DEPTH_BIT);
+    // Depth: UNDEFINED -> DEPTH_ATTACHMENT_OPTIMAL. The old contents are
+    // discarded, which is fine since the attachment is cleared on load. The
+    // source stage covers the previous frame's depth tests on this image.
+    transitionImage(commandBuffer, depthImage, VK_IMAGE_LAYOUT_UNDEFINED,
+                    VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+                    VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+                        VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                    VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                    VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+                        VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                    VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+                        VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                    VK_IMAGE_ASPECT_DEPTH_BIT);
 
     vkCmdBeginRendering(commandBuffer, &info);
     vkCmdSetViewport(commandBuffer, 0, 1, &viewport);

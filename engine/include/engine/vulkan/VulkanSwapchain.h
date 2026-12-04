@@ -27,6 +27,7 @@ public:
     const VkExtent2D& GetExtent() const;
     const std::vector<VkImage>& GetImages() const;
     const std::vector<VkImageView>& GetImageViews() const;
+    VkImage GetDepthImage() const;
     VkImageView GetDepthView() const;
     VkFormat GetDepthFormat() const;
     int GetImagesCount() const;
