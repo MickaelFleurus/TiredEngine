@@ -66,6 +66,7 @@ void CSceneLoader::LoadSceneFromFile(const std::filesystem::path& path) {
     }
 }
 
+#ifdef EDITOR_MODE
 bool CSceneLoader::SaveCurrentScene() const {
     if (mCurrentScenePath.empty()) {
         return false;
@@ -194,4 +195,5 @@ bool CSceneLoader::SaveCurrentScene() const {
     }
     return true;
 }
+#endif
 } // namespace Scene

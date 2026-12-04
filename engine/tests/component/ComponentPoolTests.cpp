@@ -41,7 +41,7 @@ TEST(EntityManagerTests, RenameIsSeenThroughEveryHandle) {
     components.GetPool<Component::SLocalTransform>(); // pools hold handles too
 
     ASSERT_TRUE(entities.Rename(entity, "New"));
-    EXPECT_EQ(entities.GetName(copy).GetName(), "New");
+    EXPECT_EQ(entities.GetName(copy), CStringId{"New"});
     EXPECT_EQ(entities.GetEntity(CStringId{"New"}), entity);
     EXPECT_FALSE(entities.GetEntity(CStringId{"Old"}).has_value());
 }
@@ -51,7 +51,7 @@ TEST(EntityManagerTests, DestroyedEntityHasNoName) {
     Core::CEntityManager entities(components);
     const auto entity = entities.Create(CStringId{"Gone"});
     entities.Destroy(entity);
-    EXPECT_TRUE(entities.GetName(entity).GetName().empty());
+    EXPECT_TRUE(entities.GetName(entity).IsEmpty());
     EXPECT_FALSE(entities.GetEntity(CStringId{"Gone"}).has_value());
 }
 

@@ -371,6 +371,6 @@ CMeshFactory::LoadFromFile(const std::filesystem::path& filePath) {
         return std::nullopt;
     };
 
-    return SMesh{CStringId{filePath}, *loaded};
+    return SMesh{CStringId{filePath.string()}, *loaded};
 }
 } // namespace Core

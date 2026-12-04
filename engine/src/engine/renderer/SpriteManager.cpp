@@ -81,6 +81,7 @@ CSpriteManager::GetSpriteInfo(const std::string& spriteName) const {
     return std::nullopt;
 }
 
+#ifdef EDITOR_MODE
 std::vector<CSpriteManager::SLoadedSprite>
 CSpriteManager::GetLoadedSprites() const {
     std::vector<SLoadedSprite> sprites;
@@ -92,5 +93,6 @@ CSpriteManager::GetLoadedSprites() const {
     }
     return sprites;
 }
+#endif
 
 } // namespace Renderer

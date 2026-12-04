@@ -37,7 +37,10 @@ public:
 
     std::optional<Core::SSpriteRendering>
     GetSpriteInfo(const std::string& spriteName) const;
+#ifdef EDITOR_MODE
+    // Sprite names only exist in editor builds.
     std::vector<SLoadedSprite> GetLoadedSprites() const;
+#endif
 
 private:
     const CAssetParser& mAssetParser;
