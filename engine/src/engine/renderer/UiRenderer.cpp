@@ -23,13 +23,13 @@
 
 namespace {
 
-float twistAngleY(const glm::quat& q) {
-    float len = std::sqrt(q.w * q.w + q.y * q.y);
+float twistAngleZ(const glm::quat& q) {
+    float len = std::sqrt(q.w * q.w + q.z * q.z);
     if (len < 1e-6f)
         return 0.0f;
 
-    // angle = 2 * atan2(y, w) of the normalized twist quat
-    float angle = 2.0f * std::atan2(q.y, q.w);
+    // angle = 2 * atan2(z, w) of the normalized twist quat
+    float angle = 2.0f * std::atan2(q.z, q.w);
 
     // wrap to (-π, π]
     if (angle > glm::pi<float>())
@@ -43,7 +43,7 @@ struct S2DTransform {
     S2DTransform(const Component::SLocalTransform& local)
         : position{local.position.x, local.position.y}
         , scale{local.scale.x, local.scale.y}
-        , rotation(twistAngleY(local.rotation)) {
+        , rotation(twistAngleZ(local.rotation)) {
     }
 
     glm::vec2 position;
