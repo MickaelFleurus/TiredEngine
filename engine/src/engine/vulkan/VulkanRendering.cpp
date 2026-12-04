@@ -81,7 +81,10 @@ std::optional<uint32_t> CVulkanRendering::AcquireNextImage() {
     if (auto result = vkAcquireNextImageKHR(
             mContext.device, mSwapchain.GetSwapchain(), UINT64_MAX,
             mImageAvailableSemaphore, VK_NULL_HANDLE, &imageIndex);
-        result != VK_SUCCESS) {
+        result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
+        // SUBOPTIMAL still acquired an image (and will signal the semaphore):
+        // use it, Present() recreates the swapchain afterwards. Only a real
+        // failure (e.g. OUT_OF_DATE) recreates here.
         mSwapchain.Recreate();
         if (auto result = vkAcquireNextImageKHR(
                 mContext.device, mSwapchain.GetSwapchain(), UINT64_MAX,
