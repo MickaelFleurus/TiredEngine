@@ -44,13 +44,18 @@ CVulkanRendering::CVulkanRendering(const SContext& context,
         LOG_FATAL("Failed to create semaphores!");
     }
 
-    // Create fence
-    for (int i = 0; i < mSwapchain.GetImagesCount(); ++i) {
+    EnsureFrameFences();
+}
+
+void CVulkanRendering::EnsureFrameFences() {
+    while (static_cast<int>(mFrameFences.size()) <
+           mSwapchain.GetImagesCount()) {
         VkFenceCreateInfo fenceInfo{};
         fenceInfo.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
         fenceInfo.flags = VK_FENCE_CREATE_SIGNALED_BIT;
         VkFence fence;
-        if (vkCreateFence(device, &fenceInfo, nullptr, &fence) != VK_SUCCESS) {
+        if (vkCreateFence(mContext.device, &fenceInfo, nullptr, &fence) !=
+            VK_SUCCESS) {
             LOG_FATAL("Failed to create fence!");
         }
         mFrameFences.push_back(fence);
@@ -86,6 +91,7 @@ std::optional<uint32_t> CVulkanRendering::AcquireNextImage() {
             return std::nullopt;
         }
     }
+    EnsureFrameFences(); // the swapchain may have been recreated
     return imageIndex;
 }
 
