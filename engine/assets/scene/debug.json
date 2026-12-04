@@ -321,6 +321,53 @@
                     1.0
                 ]
             }
+        },
+        {
+            "name": "AnimatedHeart",
+            "transform": {
+                "pos": [
+                    1100.0,
+                    120.0,
+                    3.0
+                ],
+                "rot": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                ],
+                "scale": [
+                    1.0,
+                    1.0,
+                    1.0
+                ]
+            },
+            "components": {
+                "SpriteRenderer": {
+                    "path": "heart/heart_7.png",
+                    "size": [
+                        96.0,
+                        96.0
+                    ],
+                    "anchor": [
+                        0.5,
+                        0.5
+                    ],
+                    "maintainAspectRatio": true,
+                    "color": [
+                        1.0,
+                        1.0,
+                        1.0,
+                        1.0
+                    ]
+                },
+                "SpriteAnimator": {
+                    "animation": "heart",
+                    "clip": "fill",
+                    "speed": 1.0,
+                    "playing": true
+                }
+            }
         }
     ],
     "sceneName": "debug",
