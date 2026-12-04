@@ -114,3 +114,28 @@ TEST(EntityManagerTests, DuplicateNamesDoNotStealTheFirstEntity) {
 }
 
 } // namespace
+
+namespace {
+
+TEST(TransformTests, DefaultRotationIsIdentity) {
+    Component::CManager components;
+    Core::CEntityManager entities(components);
+    const auto entity = entities.Create(CStringId{"E"});
+    const auto& rotation =
+        components.GetPool<Component::SLocalTransform>().Get(entity).rotation;
+    EXPECT_EQ(rotation, glm::identity<glm::quat>());
+}
+
+TEST(TransformTests, ZeroRotationInAFileMeansNoRotation) {
+    Component::CManager components;
+    Core::CEntityManager entities(components);
+    const auto entity = entities.Create(CStringId{"E"});
+    const nlohmann::json transform = {{"rot", {0.0, 0.0, 0.0, 0.0}}};
+    ASSERT_TRUE(
+        ComponentRegistry::Apply("Transform", components, entity, transform));
+    EXPECT_EQ(
+        components.GetPool<Component::SLocalTransform>().Get(entity).rotation,
+        glm::identity<glm::quat>());
+}
+
+} // namespace

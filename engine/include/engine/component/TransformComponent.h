@@ -12,7 +12,7 @@
 namespace Component {
 struct SLocalTransform {
     glm::vec3 position{};
-    glm::quat rotation{};
+    glm::quat rotation{glm::identity<glm::quat>()};
     glm::vec3 scale{1.0f, 1.0f, 1.0f};
 };
 
@@ -30,7 +30,10 @@ static ComponentRegistrar RegisterTransform(
         }
         if (j.contains("rot")) {
             auto& rot = j.at("rot");
-            transform.rotation = glm::quat(rot[3], rot[0], rot[1], rot[2]);
+            const glm::quat rotation(rot[3], rot[0], rot[1], rot[2]);
+            transform.rotation = glm::dot(rotation, rotation) > 1e-6f
+                                     ? rotation
+                                     : glm::identity<glm::quat>();
         }
         if (j.contains("scale")) {
             auto& scale = j.at("scale");
