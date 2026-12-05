@@ -1,0 +1,12 @@
+{
+    "position": {
+        "curve": "smooth",
+        "keys": [
+            { "time": 0.0, "value": [0, 0] },
+            { "time": 0.5, "value": [60, 0] },
+            { "time": 1.0, "value": [60, 60] },
+            { "time": 1.5, "value": [0, 60] },
+            { "time": 2.0, "value": [0, 0] }
+        ]
+    }
+}

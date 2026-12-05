@@ -65,6 +65,13 @@ void CSpriteManager::Load() {
 
     mAtlases = LoadSpritesheetsMetadata(mFileHandler.GetAssetsFolder("sprites"),
                                         mTextureManager);
+    mAnimations.LoadFolder(mFileHandler.GetAssetsFolder("animations"),
+                           [this](const nlohmann::json& json) {
+                               return Core::ParseSpriteAnimation(
+                                   json, [this](const std::string& name) {
+                                       return GetSpriteInfo(name);
+                                   });
+                           });
 }
 
 std::optional<Core::SSpriteRendering>

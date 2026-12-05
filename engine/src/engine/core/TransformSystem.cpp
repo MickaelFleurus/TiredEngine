@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "engine/component/ComponentManager2.h"
+#include "engine/component/TransformAnimatorComponent.h"
 #include "engine/component/TransformComponent.h"
 #include "engine/component/UiComponents.h"
 #include "engine/core/EntityManager.h"
@@ -15,8 +16,8 @@ Component::SWorldTransform
 ComposeTransform(const Component::SWorldTransform& parent,
                  const Component::SLocalTransform& local) {
     return {
-        .position = parent.position +
-                    parent.rotation * (parent.scale * local.position),
+        .position =
+            parent.position + parent.rotation * (parent.scale * local.position),
         .rotation = parent.rotation * local.rotation,
         .scale = parent.scale * local.scale,
     };
@@ -27,6 +28,7 @@ void UpdateWorldTransforms(const CEntityManager& entities,
     auto& locals = components.GetPool<Component::SLocalTransform>();
     auto& worlds = components.GetPool<Component::SWorldTransform>();
     auto& hierarchies = components.GetPool<Component::SHierarchy>();
+    auto& animators = components.GetPool<Component::STransformAnimator>();
 
     enum class EState : uint8_t { Pending, Computing, Done };
     std::vector<EState> states;
@@ -50,15 +52,21 @@ void UpdateWorldTransforms(const CEntityManager& entities,
         if (entity.id >= states.size()) {
             states.resize(entity.id + 1, EState::Pending);
         }
-        if (states[entity.id] != EState::Pending ||
-            !locals.Has(entity) || !worlds.Has(entity)) {
+        if (states[entity.id] != EState::Pending || !locals.Has(entity) ||
+            !worlds.Has(entity)) {
             return;
         }
         states[entity.id] = EState::Computing;
 
-        const auto& local = locals.Get(entity);
+        Component::SLocalTransform local = locals.Get(entity);
+        if (animators.Has(entity)) {
+            const auto& offset = animators.Get(entity).offset;
+            local.position += offset.position;
+            local.rotation *= offset.rotation;
+            local.scale *= offset.scale;
+        }
         Component::SWorldTransform world{local.position, local.rotation,
-                                          local.scale};
+                                         local.scale};
         if (const auto parent = parentOf(entity)) {
             self(*parent);
             if (states[parent->id] == EState::Done) {

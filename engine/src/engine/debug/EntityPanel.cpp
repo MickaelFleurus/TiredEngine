@@ -1,31 +1,31 @@
 #include "engine/debug/EntityPanel.h"
 
 #include <algorithm>
-#include <cmath>
-#include <span>
-#include <unordered_map>
-#include <unordered_set>
+#include <fstream>
 
-#include <glm/gtc/quaternion.hpp>
 #include <imgui.h>
 #include <imgui_stdlib.h>
 
 #include "engine/component/ComponentManager2.h"
+#include "engine/component/TransformAnimatorComponent.h"
 #include "engine/component/TransformComponent.h"
 #include "engine/component/UiComponents.h"
+#include "engine/core/Animation.h"
 #include "engine/core/EntityManager.h"
+#include "engine/debug/ComponentEditors.h"
 #include "engine/font/FontHandler.h"
 #include "engine/renderer/SpriteManager.h"
+#include "engine/utils/FileHandler.h"
 
 namespace {
 
 template <typename T, typename EditFn>
-void EditComponent(Component::CManager& components, Core::SEntity entity,
+bool EditComponent(Component::CManager& components, Core::SEntity entity,
                    const char* label, bool removable, EditFn&& edit) {
     auto& pool = components.GetPool<T>();
     if (!pool.Has(entity) ||
         !ImGui::CollapsingHeader(label, ImGuiTreeNodeFlags_DefaultOpen)) {
-        return;
+        return false;
     }
     T copy = pool.Get(entity);
     ImGui::PushID(label);
@@ -37,56 +37,7 @@ void EditComponent(Component::CManager& components, Core::SEntity entity,
     } else if (changed) {
         pool.Update(entity, [&copy](T& value) { value = copy; });
     }
-}
-
-bool PickString(const char* label, std::string& value,
-                const std::vector<std::string>& options) {
-    bool changed = false;
-    if (ImGui::BeginCombo(label, value.c_str())) {
-        for (const auto& option : options) {
-            if (ImGui::Selectable(option.c_str(), option == value)) {
-                value = option;
-                changed = true;
-            }
-        }
-        ImGui::EndCombo();
-    }
-    return changed;
-}
-
-bool EditTransform(Component::SLocalTransform& transform) {
-    bool changed = ImGui::DragFloat2("Position", &transform.position.x, 1.0f);
-    changed |= ImGui::DragFloat("Draw order", &transform.position.z, 0.1f);
-    ImGui::SetItemTooltip("Higher values are drawn in front");
-    glm::vec3 euler = glm::degrees(glm::eulerAngles(transform.rotation));
-    if (ImGui::DragFloat3("Rotation", &euler.x, 0.5f)) {
-        transform.rotation = glm::quat(glm::radians(euler));
-        changed = true;
-    }
-    changed |= ImGui::DragFloat3("Scale", &transform.scale.x, 0.01f);
-    return changed;
-}
-
-bool EditText(Component::SText& text, const std::vector<std::string>& fonts) {
-    ImGui::TextUnformatted("Content");
-    bool changed = ImGui::InputTextMultiline("##Content", &text.content,
-                                             ImVec2(-FLT_MIN, 60.0f));
-    changed |= PickString("Font", text.fontName, fonts);
-    changed |= ImGui::DragFloat("Size", &text.fontSize, 0.5f, 1.0f, 512.0f);
-    changed |= ImGui::ColorEdit4("Color", &text.color.x);
-    changed |= ImGui::Checkbox("Animated", &text.isAnimated);
-    return changed;
-}
-
-bool EditSprite(Component::SSprite& sprite,
-                const std::vector<std::string>& sprites) {
-    bool changed = PickString("Sprite", sprite.spriteName, sprites);
-    changed |= ImGui::DragFloat2("Size", &sprite.size.x, 1.0f, 0.0f, 8192.0f);
-    changed |= ImGui::DragFloat2("Anchor", &sprite.anchor.x, 0.01f);
-    changed |= ImGui::ColorEdit4("Color", &sprite.color.x);
-    changed |=
-        ImGui::Checkbox("Keep aspect ratio", &sprite.maintainAspectRatio);
-    return changed;
+    return remove;
 }
 
 } // namespace
@@ -96,11 +47,17 @@ namespace Debug {
 CEntityPanel::CEntityPanel(Core::CEntityManager& entities,
                            Component::CManager& components,
                            const Renderer::CSpriteManager& sprites,
-                           Font::CFontHandler& fonts)
+                           Core::CTransformClipLibrary& transformClips,
+                           Font::CFontHandler& fonts,
+                           const Utils::CFileHandler& fileHandler,
+                           const std::vector<Core::SAnimationEvent>& events)
     : mEntities(entities)
     , mComponents(components)
     , mSprites(sprites)
-    , mFonts(fonts) {
+    , mTransformClips(transformClips)
+    , mFonts(fonts)
+    , mFileHandler(fileHandler)
+    , mAnimationEvents(events) {
 }
 
 std::vector<std::string> CEntityPanel::GetSpriteNames() const {
@@ -108,6 +65,74 @@ std::vector<std::string> CEntityPanel::GetSpriteNames() const {
     for (const auto& sprite : mSprites.GetLoadedSprites()) {
         names.push_back(sprite.atlasName + "/" + sprite.spriteName);
     }
+    std::ranges::sort(names);
+    return names;
+}
+
+void CEntityPanel::DrawTransformAnimator(Core::SEntity entity) {
+    const auto clipNames = mTransformClips.GetNames();
+    EditComponent<Component::STransformAnimator>(
+        mComponents, entity, "Transform animator", true,
+        [&](Component::STransformAnimator& animator) {
+            bool changed = PickId("Clip", animator.clip, clipNames);
+            ImGui::SetNextItemWidth(160.0f);
+            ImGui::InputTextWithHint("##NewClip", "new clip name",
+                                     &mNewClipName);
+            ImGui::SameLine();
+            if (ImGui::Button("New clip") && !mNewClipName.empty()) {
+                animator.clip = CStringId{mNewClipName};
+                mTransformClips.Add(animator.clip, {});
+                mDirtyClips.insert(animator.clip);
+                mNewClipName.clear();
+                changed = true;
+            }
+            if (changed) {
+                Core::Restart(animator.playback);
+            }
+
+            Core::STransformClip* clip = mTransformClips.Find(animator.clip);
+            if (!clip) {
+                ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f),
+                                   "Unknown clip");
+                return changed;
+            }
+            const float duration = Core::GetDuration(clip->tracks);
+            changed |= EditPlayback(animator.playback, duration);
+
+            ImGui::SeparatorText("Clip keys");
+            ImGui::SetItemTooltip("Shared by every entity using this clip");
+            const float time = Core::GetSampleTime(animator.playback, duration);
+            if (EditClip(*clip, time)) {
+                mDirtyClips.insert(animator.clip);
+            }
+            const bool dirty = mDirtyClips.contains(animator.clip);
+            ImGui::BeginDisabled(!dirty);
+            if (ImGui::Button(dirty ? "Save clip *" : "Save clip")) {
+                SaveClip(animator.clip);
+            }
+            ImGui::EndDisabled();
+            return changed;
+        });
+}
+
+void CEntityPanel::SaveClip(CStringId name) {
+    const auto* clip = mTransformClips.Find(name);
+    if (!clip) {
+        return;
+    }
+    const auto runtimePath =
+        mTransformClips.GetFolder() / (name.GetName() + ".json");
+    const auto sourcePath = mFileHandler.ResolveSourceAssetPath(runtimePath);
+    const std::string text = Core::SerializeTransformClip(*clip).dump(4) + "\n";
+    for (const auto& path : {sourcePath, runtimePath}) {
+        std::ofstream output(path);
+        output << text;
+    }
+    mDirtyClips.erase(name);
+}
+
+std::vector<std::string> CEntityPanel::GetAnimationNames() const {
+    auto names = mSprites.GetAnimations().GetNames();
     std::ranges::sort(names);
     return names;
 }
@@ -127,6 +152,7 @@ void CEntityPanel::Draw() {
                viewport->WorkPos.y + 230.0f),
         ImGuiCond_FirstUseEver, ImVec2(1.0f, 0.0f));
     ImGui::SetNextWindowSize(ImVec2(360.0f, 560.0f), ImGuiCond_FirstUseEver);
+    RecordEvents();
     if (ImGui::Begin(GetName(), &mVisible)) {
         DrawList();
         if (mSelected && mEntities.IsAlive(*mSelected)) {
@@ -173,75 +199,6 @@ void CEntityPanel::DrawList() {
     }
 }
 
-void CEntityPanel::DrawTree(const std::vector<Core::SEntity>& entities) {
-    std::unordered_map<uint32_t, std::vector<Core::SEntity>> children;
-    std::vector<Core::SEntity> roots;
-    for (const auto entity : entities) {
-        if (const auto parent = GetParent(entity)) {
-            children[parent->id].push_back(entity);
-        } else {
-            roots.push_back(entity);
-        }
-    }
-
-    std::unordered_set<uint32_t> drawn;
-    const auto draw = [&, panel = this](this const auto& self,
-                                        Core::SEntity entity) -> void {
-        if (!drawn.insert(entity.id).second) {
-            return;
-        }
-        const auto it = children.find(entity.id);
-        const std::span<const Core::SEntity> kids =
-            it != children.end() ? std::span<const Core::SEntity>(it->second)
-                                 : std::span<const Core::SEntity>();
-        if (panel->DrawNode(entity, kids)) {
-            for (const auto child : kids) {
-                self(child);
-            }
-            ImGui::TreePop();
-        }
-    };
-    for (const auto root : roots) {
-        draw(root);
-    }
-    for (const auto entity : entities) {
-        draw(entity);
-    }
-}
-
-bool CEntityPanel::DrawNode(Core::SEntity entity,
-                            std::span<const Core::SEntity> children) {
-    ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow |
-                               ImGuiTreeNodeFlags_DefaultOpen |
-                               ImGuiTreeNodeFlags_SpanAvailWidth;
-    if (children.empty()) {
-        flags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
-    }
-    if (mSelected == entity) {
-        flags |= ImGuiTreeNodeFlags_Selected;
-    }
-    ImGui::PushID(static_cast<int>(entity.id));
-    const bool open = ImGui::TreeNodeEx(
-        "##Node", flags, "%s", mEntities.GetName(entity).GetName().c_str());
-    if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
-        mSelected = entity;
-    }
-    if (ImGui::BeginDragDropSource()) {
-        ImGui::SetDragDropPayload("ENTITY", &entity, sizeof(entity));
-        ImGui::TextUnformatted(mEntities.GetName(entity).GetName().c_str());
-        ImGui::EndDragDropSource();
-    }
-    if (ImGui::BeginDragDropTarget()) {
-        if (const auto* payload = ImGui::AcceptDragDropPayload("ENTITY")) {
-            SetParent(*static_cast<const Core::SEntity*>(payload->Data),
-                      entity);
-        }
-        ImGui::EndDragDropTarget();
-    }
-    ImGui::PopID();
-    return open && !children.empty();
-}
-
 void CEntityPanel::DrawInspector(Core::SEntity entity) {
     DrawName(entity);
     ImGui::TextDisabled("id %u, generation %u", entity.id, entity.generation);
@@ -257,6 +214,7 @@ void CEntityPanel::DrawInspector(Core::SEntity entity) {
     const auto sprites = GetSpriteNames();
     EditComponent<Component::SLocalTransform>(mComponents, entity, "Transform",
                                               false, EditTransform);
+    DrawTransformAnimator(entity);
     EditComponent<Component::SText>(
         mComponents, entity, "Text", true,
         [&fonts](Component::SText& text) { return EditText(text, fonts); });
@@ -264,9 +222,56 @@ void CEntityPanel::DrawInspector(Core::SEntity entity) {
                                       [&sprites](Component::SSprite& sprite) {
                                           return EditSprite(sprite, sprites);
                                       });
+    const auto& library = mSprites.GetAnimations();
+    const auto animations = GetAnimationNames();
+    EditComponent<Component::SSpriteAnimator>(
+        mComponents, entity, "Animator", true,
+        [&](Component::SSpriteAnimator& animator) {
+            return EditAnimator(animator, library, animations);
+        });
+    DrawEventLog(entity);
 
     ImGui::Separator();
     DrawAddComponent(entity, fonts, sprites);
+}
+
+void CEntityPanel::RecordEvents() {
+    if (mEventLogOwner != mSelected) {
+        mEventLog.clear();
+        mEventLogOwner = mSelected;
+    }
+    if (!mSelected) {
+        return;
+    }
+    for (const auto& event : mAnimationEvents) {
+        if (event.entity != *mSelected) {
+            continue;
+        }
+        std::string text = event.name.GetName();
+        if (!event.data.is_null()) {
+            text += " " + event.data.dump();
+        }
+        mEventLog.push_front({ImGui::GetTime(), std::move(text)});
+        if (mEventLog.size() > 8) {
+            mEventLog.pop_back();
+        }
+    }
+}
+
+void CEntityPanel::DrawEventLog(Core::SEntity entity) {
+    const bool animated =
+        mComponents.GetPool<Component::SSpriteAnimator>().Has(entity) ||
+        mComponents.GetPool<Component::STransformAnimator>().Has(entity);
+    if (!animated || !ImGui::CollapsingHeader("Animation events")) {
+        return;
+    }
+    if (mEventLog.empty()) {
+        ImGui::TextDisabled("No events yet");
+    }
+    const double now = ImGui::GetTime();
+    for (const auto& [time, name] : mEventLog) {
+        ImGui::Text("%.1fs ago  %s", now - time, name.c_str());
+    }
 }
 
 void CEntityPanel::DrawAddComponent(Core::SEntity entity,
@@ -274,19 +279,40 @@ void CEntityPanel::DrawAddComponent(Core::SEntity entity,
                                     const std::vector<std::string>& sprites) {
     auto& texts = mComponents.GetPool<Component::SText>();
     auto& spritePool = mComponents.GetPool<Component::SSprite>();
-    if (texts.Has(entity) && spritePool.Has(entity)) {
+    auto& animators = mComponents.GetPool<Component::SSpriteAnimator>();
+    auto& transformAnimators =
+        mComponents.GetPool<Component::STransformAnimator>();
+    const bool hasVisual = spritePool.Has(entity) || animators.Has(entity);
+    if (texts.Has(entity) && hasVisual && transformAnimators.Has(entity)) {
         return;
     }
     if (ImGui::Button("Add component")) {
         ImGui::OpenPopup("Add component");
     }
     if (ImGui::BeginPopup("Add component")) {
-        if (!spritePool.Has(entity) && ImGui::MenuItem("Sprite")) {
+        if (!hasVisual && ImGui::MenuItem("Sprite")) {
             auto& sprite = spritePool.Create(entity);
             if (!sprites.empty()) {
                 sprite.spriteName = sprites.front();
             }
             sprite.maintainAspectRatio = true;
+        }
+        if (!hasVisual && ImGui::MenuItem("Animator")) {
+            const auto animations = GetAnimationNames();
+            auto& animator = animators.Create(entity);
+            if (!animations.empty()) {
+                animator.animation = CStringId{animations.front()};
+                const auto clips =
+                    GetClipNames(mSprites.GetAnimations(), animator.animation);
+                if (!clips.empty()) {
+                    animator.clip = CStringId{clips.front()};
+                }
+            }
+            animator.maintainAspectRatio = true;
+        }
+        if (!transformAnimators.Has(entity) &&
+            ImGui::MenuItem("Transform animator")) {
+            transformAnimators.Create(entity);
         }
         if (!texts.Has(entity) && ImGui::MenuItem("Text")) {
             auto& text = texts.Create(entity);
@@ -337,134 +363,6 @@ void CEntityPanel::DrawDelete(Core::SEntity entity) {
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
-    }
-}
-
-void CEntityPanel::DrawParent(Core::SEntity entity) {
-    const auto parent = GetParent(entity);
-    const std::string current =
-        parent ? mEntities.GetName(*parent).GetName() : "(none)";
-    if (ImGui::BeginCombo("Parent", current.c_str())) {
-        if (ImGui::Selectable("(none)", !parent)) {
-            SetParent(entity, std::nullopt);
-        }
-        auto candidates = mEntities.GetEntities();
-        std::ranges::sort(candidates, {}, [this](Core::SEntity candidate) {
-            return mEntities.GetName(candidate).GetName();
-        });
-        for (const auto candidate : candidates) {
-            if (IsSelfOrDescendant(candidate, entity)) {
-                continue;
-            }
-            ImGui::PushID(static_cast<int>(candidate.id));
-            if (ImGui::Selectable(
-                    mEntities.GetName(candidate).GetName().c_str(),
-                    parent == candidate)) {
-                SetParent(entity, candidate);
-            }
-            ImGui::PopID();
-        }
-        ImGui::EndCombo();
-    }
-    if (parent) {
-        const auto& world =
-            mComponents.GetPool<Component::SWorldTransform>().Get(entity);
-        ImGui::TextDisabled("World position %.1f, %.1f, draw order %.1f",
-                            world.position.x, world.position.y,
-                            world.position.z);
-    }
-}
-
-std::optional<Core::SEntity> CEntityPanel::GetParent(Core::SEntity entity) {
-    auto& hierarchies = mComponents.GetPool<Component::SHierarchy>();
-    if (!hierarchies.Has(entity)) {
-        return std::nullopt;
-    }
-    const auto& name = hierarchies.Get(entity).parent;
-    if (name.IsEmpty()) {
-        return std::nullopt;
-    }
-    const auto parent = mEntities.GetEntity(name);
-    if (!parent || *parent == entity) {
-        return std::nullopt;
-    }
-    return parent;
-}
-
-bool CEntityPanel::IsSelfOrDescendant(Core::SEntity candidate,
-                                      Core::SEntity ancestor) {
-    std::unordered_set<uint32_t> visited;
-    for (std::optional<Core::SEntity> current = candidate; current;
-         current = GetParent(*current)) {
-        if (*current == ancestor) {
-            return true;
-        }
-        if (!visited.insert(current->id).second) {
-            return false;
-        }
-    }
-    return false;
-}
-
-void CEntityPanel::SetParent(Core::SEntity entity,
-                             std::optional<Core::SEntity> newParent) {
-    if (!mEntities.IsAlive(entity) || GetParent(entity) == newParent ||
-        (newParent && IsSelfOrDescendant(*newParent, entity))) {
-        return;
-    }
-    const CStringId name = mEntities.GetName(entity);
-    auto& hierarchies = mComponents.GetPool<Component::SHierarchy>();
-    auto& worlds = mComponents.GetPool<Component::SWorldTransform>();
-
-    if (const auto oldParent = GetParent(entity);
-        oldParent && hierarchies.Has(*oldParent)) {
-        hierarchies.Update(*oldParent, [&](Component::SHierarchy& hierarchy) {
-            std::erase(hierarchy.children, name);
-        });
-    }
-
-    const Component::SWorldTransform world =
-        worlds.Has(entity) ? worlds.Get(entity) : Component::SWorldTransform{};
-    Component::SWorldTransform parentWorld{};
-    if (newParent) {
-        if (worlds.Has(*newParent)) {
-            parentWorld = worlds.Get(*newParent);
-        }
-        if (!hierarchies.Has(*newParent)) {
-            hierarchies.Create(*newParent);
-        }
-        hierarchies.Update(*newParent, [&](Component::SHierarchy& hierarchy) {
-            hierarchy.children.push_back(name);
-        });
-    }
-    if (!hierarchies.Has(entity)) {
-        hierarchies.Create(entity);
-    }
-    hierarchies.Update(entity, [&](Component::SHierarchy& hierarchy) {
-        hierarchy.parent =
-            newParent ? mEntities.GetName(*newParent) : CStringId{};
-    });
-
-    const glm::quat inverseRotation = glm::inverse(parentWorld.rotation);
-    glm::vec3 parentScale = parentWorld.scale;
-    for (int axis = 0; axis < 3; ++axis) {
-        if (std::abs(parentScale[axis]) < 1e-6f) {
-            parentScale[axis] = 1e-6f;
-        }
-    }
-    auto& locals = mComponents.GetPool<Component::SLocalTransform>();
-    if (!locals.Has(entity)) {
-        return;
-    }
-    locals.Update(entity, [&](Component::SLocalTransform& local) {
-        local.position = inverseRotation *
-                         (world.position - parentWorld.position) / parentScale;
-        local.rotation = inverseRotation * world.rotation;
-        local.scale = world.scale / parentScale;
-    });
-    if (worlds.Has(entity)) {
-        worlds.Update(
-            entity, [&](Component::SWorldTransform& value) { value = world; });
     }
 }
 

@@ -60,20 +60,29 @@ std::filesystem::path CFileHandler::ResolveSourceAssetPath(
     std::ifstream input(sourceMap);
     std::string line;
     const auto requested = relativePath.generic_string();
-    std::filesystem::path resolved = runtimePath;
+    const auto requestedFolder = relativePath.parent_path().generic_string();
+    std::filesystem::path sibling;
     while (std::getline(input, line)) {
         const auto separator = line.find('|');
-        if (separator == std::string::npos ||
-            line.substr(0, separator) != requested) {
+        if (separator == std::string::npos) {
             continue;
         }
-
-        const std::filesystem::path candidate{line.substr(separator + 1)};
-        if (std::filesystem::exists(candidate)) {
-            resolved = candidate;
+        const std::filesystem::path key{line.substr(0, separator)};
+        const std::filesystem::path source{line.substr(separator + 1)};
+        if (key.generic_string() == requested &&
+            std::filesystem::exists(source)) {
+            return source;
+        }
+        if (sibling.empty() &&
+            key.parent_path().generic_string() == requestedFolder) {
+            sibling = source.parent_path() / relativePath.filename();
         }
     }
-    return resolved;
+    if (!sibling.empty() &&
+        std::filesystem::is_directory(sibling.parent_path(), error)) {
+        return sibling;
+    }
+    return runtimePath;
 }
 
 bool CFileHandler::DoesFileExist(const std::string& filePath) const {

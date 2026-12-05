@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "engine/core/Sprite.h"
+#include "engine/core/Animation.h"
 #include "engine/utils/StringId.h"
 
 namespace Utils {
@@ -37,6 +38,9 @@ public:
 
     std::optional<Core::SSpriteRendering>
     GetSpriteInfo(const std::string& spriteName) const;
+    const Core::CSpriteAnimationLibrary& GetAnimations() const {
+        return mAnimations;
+    }
 #ifdef EDITOR_MODE
     std::vector<SLoadedSprite> GetLoadedSprites() const;
 #endif
@@ -47,5 +51,6 @@ private:
     Renderer::CTextureManager& mTextureManager;
 
     AtlasContainer mAtlases;
+    Core::CSpriteAnimationLibrary mAnimations;
 };
 } // namespace Renderer

@@ -2,6 +2,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "engine/core/Animation.h"
 #include "engine/core/TransformSystem.h"
 #include "engine/renderer/Window.h"
 #include "engine/scene/AbstractScene.h"
@@ -39,11 +40,15 @@ CEngineLoop::CEngineLoop(System::CSystem& system, Vulkan::SContext& context,
                   mCameraManager.GetCameraUI())
     , mInputs()
     , mLastFrameTime(std::chrono::high_resolution_clock::now()) {
+    mTransformClips.LoadFolder(
+        system.GetFileHandler().GetAssetsFolder("motions"),
+        Core::ParseTransformClip);
 #ifdef EDITOR_MODE
     mDebugUi = std::make_unique<Debug::CDebugUi>(context, swapchain);
     mDebugUi->AddPanel<Debug::CStatsPanel>(mEntityManager, mComponentManager);
     mDebugUi->AddPanel<Debug::CEntityPanel>(
-        mEntityManager, mComponentManager, mSpriteManager, mFontHandler);
+        mEntityManager, mComponentManager, mSpriteManager, mTransformClips,
+        mFontHandler, system.GetFileHandler(), mAnimationEvents);
 #endif
 }
 
@@ -82,6 +87,12 @@ bool CEngineLoop::Run() {
         if (mCurrentScene) {
             mCurrentScene->Update(deltaTime);
         }
+        mAnimationEvents.clear();
+        UpdateSpriteAnimations(mComponentManager,
+                               mSpriteManager.GetAnimations(), deltaTime,
+                               mAnimationEvents);
+        UpdateTransformAnimations(mComponentManager, mTransformClips,
+                                  deltaTime, mAnimationEvents);
         UpdateWorldTransforms(mEntityManager, mComponentManager);
         mUiRenderer.Prepare();
         mUiRenderer.Update();

@@ -112,16 +112,10 @@ glm::mat3 MakeLocal2D(glm::vec2 position, float rotation, glm::vec2 scale) {
     return t * r * sc; // scale first, then rotate, then translate
 }
 
-std::optional<Core::SScreenQuadInstance>
-BuildSpriteQuad(const Component::SSprite& sprite, S2DTransform transform,
-                const Renderer::CSpriteManager& spriteManager,
-                const Renderer::CTextureManager& textureManager) {
-    const auto spriteInfo = spriteManager.GetSpriteInfo(sprite.spriteName);
-    if (!spriteInfo) {
-        return std::nullopt;
-    }
-
-    const glm::vec2 naturalSize = spriteInfo->pixelSize;
+Core::SScreenQuadInstance
+BuildSpriteQuad(const Component::SSpriteDisplay& sprite, S2DTransform transform,
+                const Core::SSpriteRendering& spriteInfo) {
+    const glm::vec2 naturalSize = spriteInfo.pixelSize;
     glm::vec2 size = naturalSize;
     const bool hasWidthOverride = sprite.size.x > 0.0f;
     const bool hasHeightOverride = sprite.size.y > 0.0f;
@@ -148,13 +142,13 @@ BuildSpriteQuad(const Component::SSprite& sprite, S2DTransform transform,
     Core::SScreenQuadInstance inst{};
     inst.posMin = transform.position;
     inst.posMax = transform.position + size;
-    inst.uvMin = spriteInfo->uvMin;
-    inst.uvMax = spriteInfo->uvMax;
+    inst.uvMin = spriteInfo.uvMin;
+    inst.uvMax = spriteInfo.uvMax;
     inst.color = sprite.color;
     inst.anchor = sprite.anchor;
     inst.scale = {1.0f, 1.0f};
     inst.rotation = transform.rotation;
-    inst.texIndex = static_cast<uint32_t>(spriteInfo->id);
+    inst.texIndex = static_cast<uint32_t>(spriteInfo.id);
     inst.isText = 0u;
     return inst;
 }
@@ -202,10 +196,10 @@ void CUiRenderer::Prepare() {
         auto& text = it.Get<Component::SText>();
         auto& transform = it.Get<Component::SWorldTransform>();
         it.Update<Component::SText>([&](auto& t) {
-            t.cachedGlyphs = BuildScreenText(
-                text.content, transform.position,
-                text.fontSize * transform.scale.y, text.color,
-                mFontHandler.GetPolice(text.fontName));
+            t.cachedGlyphs =
+                BuildScreenText(text.content, transform.position,
+                                text.fontSize * transform.scale.y, text.color,
+                                mFontHandler.GetPolice(text.fontName));
             t.dirty = false;
         });
         for (const auto& glyph : text.cachedGlyphs) {
@@ -217,18 +211,27 @@ void CUiRenderer::Prepare() {
         mComponentManager
             .GetPools<Component::SWorldTransform, Component::SSprite>()};
     for (auto it = spriteView.begin(); it != spriteView.end(); ++it) {
-        auto& sprite = it.Get<Component::SSprite>();
-        auto& xform = it.Get<Component::SWorldTransform>();
-        const auto instance =
-            BuildSpriteQuad(sprite, xform, mSpriteManager, mTextureManager);
-        if (instance) {
-            mKeyedQuads.emplace_back(xform.position.z, *instance);
+        const auto& [entity, xform, sprite] = *it;
+        if (const auto info = mSpriteManager.GetSpriteInfo(sprite.spriteName)) {
+            mKeyedQuads.emplace_back(xform.position.z,
+                                     BuildSpriteQuad(sprite, xform, *info));
         }
     }
 
-    std::ranges::stable_sort(mKeyedQuads, {}, [](const auto& keyedQuad) {
-        return keyedQuad.first;
-    });
+    Component::CView animatorView{
+        mComponentManager.GetPools<Component::SWorldTransform,
+                                   Component::SSpriteAnimator>()};
+    for (auto it = animatorView.begin(); it != animatorView.end(); ++it) {
+        const auto& [entity, xform, animator] = *it;
+        if (animator.current) {
+            mKeyedQuads.emplace_back(
+                xform.position.z,
+                BuildSpriteQuad(animator, xform, *animator.current));
+        }
+    }
+
+    std::ranges::stable_sort(
+        mKeyedQuads, {}, [](const auto& keyedQuad) { return keyedQuad.first; });
     for (const auto& [drawOrder, quad] : mKeyedQuads) {
         mInstances.push_back(quad);
     }
