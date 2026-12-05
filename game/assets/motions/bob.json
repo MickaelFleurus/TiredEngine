@@ -1,0 +1,11 @@
+{
+    "relative": true,
+    "position": [
+        { "time": 0.0, "value": [0, 0], "ease": "inOut" },
+        { "time": 0.6, "value": [0, -24] }
+    ],
+    "scale": [
+        { "time": 0.0, "value": [1, 1], "ease": "inOut" },
+        { "time": 0.6, "value": [1.15, 1.15] }
+    ]
+}

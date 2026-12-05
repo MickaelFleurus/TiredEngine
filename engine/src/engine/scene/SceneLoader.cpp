@@ -4,6 +4,7 @@
 #include <fstream>
 #include <system_error>
 
+#include "engine/component/TransformAnimatorComponent.h"
 #include "engine/component/TransformComponent.h"
 #include "engine/component/UiComponents.h"
 #include "engine/core/EngineLoop.h"
@@ -11,6 +12,31 @@
 #include "engine/scene/SceneDocumentParser.h"
 #include "engine/utils/ComponentParserRegistry.h"
 #include "engine/utils/FileHandler.h"
+
+#ifdef EDITOR_MODE
+namespace {
+nlohmann::json
+SerializeSpriteDisplay(const Component::SSpriteDisplay& display) {
+    return {
+        {"size", {display.size.x, display.size.y}},
+        {"anchor", {display.anchor.x, display.anchor.y}},
+        {"maintainAspectRatio", display.maintainAspectRatio},
+        {"color",
+         {display.color.r, display.color.g, display.color.b, display.color.a}}};
+}
+nlohmann::json
+SerializeTransformAnimator(const Component::STransformAnimator& animator) {
+    nlohmann::json data =
+        animator.clip.IsEmpty()
+            ? Core::SerializeTransformClip(animator.inlineClip)
+            : nlohmann::json{{"clip", animator.clip.GetName()}};
+    data["playback"] = Core::PlaybackName(animator.playback);
+    data["speed"] = animator.speed;
+    data["playing"] = animator.playing || animator.finished;
+    return data;
+}
+} // namespace
+#endif
 
 namespace Scene {
 CSceneLoader::CSceneLoader(Core::CEngineLoop& engineLoop,
@@ -89,6 +115,9 @@ bool CSceneLoader::SaveCurrentScene() const {
 
     auto& sprites = mComponentManager.GetPool<Component::SSprite>();
     auto& texts = mComponentManager.GetPool<Component::SText>();
+    auto& animators = mComponentManager.GetPool<Component::SSpriteAnimator>();
+    auto& transformAnimators =
+        mComponentManager.GetPool<Component::STransformAnimator>();
 
     for (const auto& entity : entities) {
         nlohmann::json entityData = nlohmann::json::object();
@@ -101,7 +130,11 @@ bool CSceneLoader::SaveCurrentScene() const {
         entityData.erase("parent");
 
         if (localTransforms.Has(entity)) {
-            const auto& transform = localTransforms.Get(entity);
+            const bool animated = transformAnimators.Has(entity) &&
+                                  transformAnimators.Get(entity).rest;
+            const auto& transform = animated
+                                        ? *transformAnimators.Get(entity).rest
+                                        : localTransforms.Get(entity);
             const auto& p = transform.position;
             const auto& r = transform.rotation;
             const auto& s = transform.scale;
@@ -131,15 +164,30 @@ bool CSceneLoader::SaveCurrentScene() const {
 
         if (sprites.Has(entity)) {
             const auto& value = sprites.Get(entity);
-            components["SpriteRenderer"] = {
-                {"path", value.spriteName},
-                {"size", {value.size.x, value.size.y}},
-                {"anchor", {value.anchor.x, value.anchor.y}},
-                {"maintainAspectRatio", value.maintainAspectRatio},
-                {"color",
-                 {value.color.r, value.color.g, value.color.b, value.color.a}}};
+            auto data = SerializeSpriteDisplay(value);
+            data["path"] = value.spriteName;
+            components["SpriteRenderer"] = std::move(data);
         } else {
             components.erase("SpriteRenderer");
+        }
+
+        if (animators.Has(entity)) {
+            const auto& value = animators.Get(entity);
+            auto data = SerializeSpriteDisplay(value);
+            data["animation"] = value.animation.GetName();
+            data["clip"] = value.clip.GetName();
+            data["speed"] = value.speed;
+            data["playing"] = value.playing || value.finished;
+            components["SpriteAnimator"] = std::move(data);
+        } else {
+            components.erase("SpriteAnimator");
+        }
+
+        if (transformAnimators.Has(entity)) {
+            components["TransformAnimator"] =
+                SerializeTransformAnimator(transformAnimators.Get(entity));
+        } else {
+            components.erase("TransformAnimator");
         }
 
         if (texts.Has(entity)) {

@@ -65,6 +65,9 @@ void CSpriteManager::Load() {
 
     mAtlases = LoadSpritesheetsMetadata(mFileHandler.GetAssetsFolder("sprites"),
                                         mTextureManager);
+    mAnimations.LoadFolder(
+        mFileHandler.GetAssetsFolder("animations"),
+        [this](const std::string& name) { return GetSpriteInfo(name); });
 }
 
 std::optional<Core::SSpriteRendering>

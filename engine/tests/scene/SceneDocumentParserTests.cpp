@@ -15,7 +15,7 @@ TEST(SceneDocumentParserTests, LoadsDebugSceneDocument) {
 
     ASSERT_EQ(scene.name, "debug");
     ASSERT_EQ(scene.version, 1);
-    ASSERT_EQ(scene.entities.size(), 9);
+    ASSERT_EQ(scene.entities.size(), 10);
     ASSERT_TRUE(scene.entities[1].hierarchy.has_value());
     EXPECT_EQ(scene.entities[1].hierarchy->at("parent"), "Group");
 
