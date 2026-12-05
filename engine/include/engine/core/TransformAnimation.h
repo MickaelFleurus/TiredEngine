@@ -14,7 +14,6 @@
 
 namespace Core {
 enum class EEase { Linear, Step, In, Out, InOut };
-enum class EPlayback { Once, Loop, PingPong };
 enum class ECurve { Linear, Smooth };
 
 template <typename T>
@@ -43,8 +42,6 @@ struct STransformClip {
 float ApplyEase(EEase ease, float t);
 std::optional<EEase> ParseEase(std::string_view name);
 std::string_view EaseName(EEase ease);
-std::optional<EPlayback> ParsePlayback(std::string_view name);
-std::string_view PlaybackName(EPlayback playback);
 std::optional<ECurve> ParseCurve(std::string_view name);
 std::string_view CurveName(ECurve curve);
 
@@ -52,7 +49,6 @@ std::optional<glm::vec3> Sample(const STrack<glm::vec3>& track, float time);
 std::optional<float> Sample(const STrack<float>& track, float time);
 
 float GetDuration(const STransformTracks& tracks);
-float GetSampleTime(EPlayback playback, float time, float duration);
 
 Component::SLocalTransform SampleOffset(const STransformClip& clip, float time);
 

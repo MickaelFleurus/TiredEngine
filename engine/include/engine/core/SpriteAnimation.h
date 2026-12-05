@@ -15,7 +15,6 @@ namespace Core {
 struct SAnimationClip {
     std::vector<SSpriteRendering> frames;
     float frameDuration{0.1f};
-    bool loop{true};
 };
 
 struct SSpriteAnimation {

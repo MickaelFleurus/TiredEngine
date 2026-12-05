@@ -8,6 +8,7 @@
 #include "engine/component/ComponentManager2.h"
 #include "engine/core/DataTypes.h"
 #include "engine/core/Entity.h"
+#include "engine/core/Playback.h"
 #include "engine/core/Sprite.h"
 #include "engine/utils/ComponentParserRegistry.h"
 #include "engine/utils/ComponentUtils.h"
@@ -42,11 +43,7 @@ struct SSprite : SSpriteDisplay {
 struct SSpriteAnimator : SSpriteDisplay {
     CStringId animation;
     CStringId clip;
-    float speed{1.0f};
-    bool playing{true};
-    bool finished{false};
-    float time{0.0f};
-    std::size_t frame{0};
+    Core::SPlayback playback;
     std::optional<Core::SSpriteRendering> current;
 };
 
@@ -110,8 +107,7 @@ static ComponentRegistrar RegisterSpriteAnimator(
         auto& animator = manager.Emplace<SSpriteAnimator>(e);
         animator.animation = CStringId{j.value("animation", std::string{})};
         animator.clip = CStringId{j.value("clip", std::string{})};
-        animator.speed = j.value("speed", 1.0f);
-        animator.playing = j.value("playing", true);
+        animator.playback = Core::ParsePlaybackSettings(j);
         ParseSpriteDisplay(j, animator);
     });
 

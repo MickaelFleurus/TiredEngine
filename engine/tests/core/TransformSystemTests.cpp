@@ -1,6 +1,5 @@
-#include <gtest/gtest.h>
-
 #include <glm/gtc/quaternion.hpp>
+#include <gtest/gtest.h>
 
 #include "engine/component/ComponentManager2.h"
 #include "engine/component/TransformComponent.h"

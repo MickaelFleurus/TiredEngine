@@ -87,8 +87,8 @@ bool CEngineLoop::Run() {
         if (mCurrentScene) {
             mCurrentScene->Update(deltaTime);
         }
-        UpdateSpriteAnimations(mComponentManager, mSpriteManager.GetAnimations(),
-                               deltaTime);
+        UpdateSpriteAnimations(mComponentManager,
+                               mSpriteManager.GetAnimations(), deltaTime);
         UpdateTransformAnimations(mComponentManager, mTransformClips,
                                   deltaTime);
         UpdateWorldTransforms(mEntityManager, mComponentManager);

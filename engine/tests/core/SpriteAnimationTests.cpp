@@ -17,10 +17,9 @@ std::optional<Core::SSpriteRendering> FakeLookup(const std::string& name) {
     return sprite;
 }
 
-Core::SAnimationClip MakeClip(std::size_t frames, bool loop) {
+Core::SAnimationClip MakeClip(std::size_t frames) {
     Core::SAnimationClip clip;
     clip.frameDuration = 0.1f;
-    clip.loop = loop;
     for (std::size_t i = 0; i < frames; ++i) {
         clip.frames.push_back({.id = i});
     }
@@ -32,7 +31,7 @@ TEST(SpriteAnimationTests, ParsesClipsWithAtlasPrefix) {
         "atlas": "hero",
         "clips": {
             "walk": { "frames": ["walk_0", "walk_1", "walk_2"], "fps": 12 },
-            "hit": { "frames": ["hit_0"], "fps": 5, "loop": false }
+            "hit": { "frames": ["hit_0"], "fps": 5 }
         }
     })");
     const auto animation = Core::ParseSpriteAnimation(json, FakeLookup);
@@ -42,8 +41,6 @@ TEST(SpriteAnimationTests, ParsesClipsWithAtlasPrefix) {
     ASSERT_EQ(walk.frames.size(), 3u);
     EXPECT_EQ(walk.frames[2].id, 2u);
     EXPECT_FLOAT_EQ(walk.frameDuration, 1.0f / 12.0f);
-    EXPECT_TRUE(walk.loop);
-    EXPECT_FALSE(animation.clips.at(CStringId{"hit"}).loop);
 }
 
 TEST(SpriteAnimationTests, SkipsMissingFramesAndEmptyClips) {
@@ -59,64 +56,54 @@ TEST(SpriteAnimationTests, SkipsMissingFramesAndEmptyClips) {
     EXPECT_EQ(animation.clips.at(CStringId{"idle"}).frames.size(), 1u);
 }
 
-TEST(SpriteAnimationTests, LoopingClipWraps) {
-    const auto clip = MakeClip(4, true);
+TEST(SpriteAnimationTests, FrameFollowsPlaybackTime) {
+    const auto clip = MakeClip(4);
     Component::SSpriteAnimator animator;
 
     Core::AdvanceAnimator(animator, clip, 0.25f);
-    EXPECT_EQ(animator.frame, 2u);
     ASSERT_TRUE(animator.current);
     EXPECT_EQ(animator.current->id, 2u);
 
     Core::AdvanceAnimator(animator, clip, 0.2f);
-    EXPECT_EQ(animator.frame, 0u);
-    EXPECT_TRUE(animator.playing);
-    EXPECT_FALSE(animator.finished);
+    EXPECT_EQ(animator.current->id, 0u);
 }
 
-TEST(SpriteAnimationTests, OneShotClipStopsOnLastFrame) {
-    const auto clip = MakeClip(3, false);
+TEST(SpriteAnimationTests, OnceStopsOnLastFrame) {
+    const auto clip = MakeClip(3);
     Component::SSpriteAnimator animator;
+    animator.playback.mode = Core::EPlayback::Once;
 
     Core::AdvanceAnimator(animator, clip, 1.0f);
-    EXPECT_EQ(animator.frame, 2u);
-    EXPECT_FALSE(animator.playing);
-    EXPECT_TRUE(animator.finished);
+    EXPECT_EQ(animator.current->id, 2u);
+    EXPECT_TRUE(animator.playback.finished);
 }
 
-TEST(SpriteAnimationTests, SpeedScalesTimeAndPauseHoldsFrame) {
-    const auto clip = MakeClip(4, true);
+TEST(SpriteAnimationTests, PingPongPlaysBackwards) {
+    const auto clip = MakeClip(4);
     Component::SSpriteAnimator animator;
-    animator.speed = 2.0f;
+    animator.playback.mode = Core::EPlayback::PingPong;
 
-    Core::AdvanceAnimator(animator, clip, 0.1f);
-    EXPECT_EQ(animator.frame, 2u);
-
-    animator.playing = false;
-    Core::AdvanceAnimator(animator, clip, 1.0f);
-    EXPECT_EQ(animator.frame, 2u);
+    Core::AdvanceAnimator(animator, clip, 0.65f);
+    EXPECT_EQ(animator.current->id, 1u);
 }
 
-TEST(SpriteAnimationTests, PlayRestartsOnlyWhenClipChanges) {
+TEST(SpriteAnimationTests, PlayRestartsOnlyWhenClipOrModeChanges) {
     Component::CManager components;
     const Core::SEntity entity{0, 0};
-    auto& animator =
-        components.GetPool<Component::SSpriteAnimator>().Create(entity);
+    auto& pool = components.GetPool<Component::SSpriteAnimator>();
+    auto& animator = pool.Create(entity);
     animator.clip = CStringId{"walk"};
-    animator.time = 0.3f;
-    animator.frame = 3;
+    animator.playback.time = 0.3f;
 
     Core::PlayAnimation(components, entity, CStringId{"walk"});
-    EXPECT_FLOAT_EQ(
-        components.GetPool<Component::SSpriteAnimator>().Get(entity).time,
-        0.3f);
+    EXPECT_FLOAT_EQ(pool.Get(entity).playback.time, 0.3f);
 
-    Core::PlayAnimation(components, entity, CStringId{"hit"});
-    const auto& played =
-        components.GetPool<Component::SSpriteAnimator>().Get(entity);
+    Core::PlayAnimation(components, entity, CStringId{"hit"},
+                        Core::EPlayback::Once);
+    const auto& played = pool.Get(entity);
     EXPECT_EQ(played.clip, CStringId{"hit"});
-    EXPECT_FLOAT_EQ(played.time, 0.0f);
-    EXPECT_EQ(played.frame, 0u);
+    EXPECT_EQ(played.playback.mode, Core::EPlayback::Once);
+    EXPECT_FLOAT_EQ(played.playback.time, 0.0f);
 }
 
 TEST(SpriteAnimationTests, AnimatorLoadsDisplaySettings) {
@@ -154,7 +141,7 @@ TEST(SpriteAnimationTests, AnimatorReplacesSpriteWhenLoaded) {
 TEST(SpriteAnimationTests, SystemUsesLibraryAndClearsUnknownClips) {
     Core::CAnimationLibrary library;
     Core::SSpriteAnimation animation;
-    animation.clips.emplace(CStringId{"walk"}, MakeClip(4, true));
+    animation.clips.emplace(CStringId{"walk"}, MakeClip(4));
     library.Add(CStringId{"hero"}, std::move(animation));
 
     Component::CManager components;

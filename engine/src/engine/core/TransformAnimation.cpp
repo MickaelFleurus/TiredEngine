@@ -19,13 +19,6 @@ constexpr std::array<std::pair<Core::EEase, std::string_view>, 5> kEaseNames{{
     {Core::EEase::InOut, "inOut"},
 }};
 
-constexpr std::array<std::pair<Core::EPlayback, std::string_view>, 3>
-    kPlaybackNames{{
-        {Core::EPlayback::Once, "once"},
-        {Core::EPlayback::Loop, "loop"},
-        {Core::EPlayback::PingPong, "pingPong"},
-    }};
-
 constexpr std::array<std::pair<Core::ECurve, std::string_view>, 2> kCurveNames{{
     {Core::ECurve::Linear, "linear"},
     {Core::ECurve::Smooth, "smooth"},
@@ -181,14 +174,6 @@ std::string_view EaseName(EEase ease) {
     return FindName(kEaseNames, ease);
 }
 
-std::optional<EPlayback> ParsePlayback(std::string_view name) {
-    return FindByName(kPlaybackNames, name);
-}
-
-std::string_view PlaybackName(EPlayback playback) {
-    return FindName(kPlaybackNames, playback);
-}
-
 std::optional<ECurve> ParseCurve(std::string_view name) {
     return FindByName(kCurveNames, name);
 }
@@ -216,23 +201,6 @@ float GetDuration(const STransformTracks& tracks) {
     extend(tracks.rotation);
     extend(tracks.scale);
     return duration;
-}
-
-float GetSampleTime(EPlayback playback, float time, float duration) {
-    if (duration <= 0.0f) {
-        return 0.0f;
-    }
-    switch (playback) {
-    case EPlayback::Loop:
-        return time >= duration ? std::fmod(time, duration) : time;
-    case EPlayback::PingPong: {
-        const float phase = std::fmod(time, 2.0f * duration);
-        return phase <= duration ? phase : 2.0f * duration - phase;
-    }
-    case EPlayback::Once:
-        break;
-    }
-    return std::clamp(time, 0.0f, duration);
 }
 
 Component::SLocalTransform SampleOffset(const STransformClip& clip,

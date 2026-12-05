@@ -1,21 +1,16 @@
 #pragma once
-#include <optional>
 #include <string>
 
 #include "engine/component/ComponentManager2.h"
 #include "engine/component/TransformComponent.h"
-#include "engine/core/TransformAnimation.h"
+#include "engine/core/Playback.h"
 #include "engine/utils/ComponentParserRegistry.h"
 #include "engine/utils/StringId.h"
 
 namespace Component {
 struct STransformAnimator {
     CStringId clip;
-    Core::EPlayback playback{Core::EPlayback::Loop};
-    float speed{1.0f};
-    bool playing{true};
-    bool finished{false};
-    float time{0.0f};
+    Core::SPlayback playback;
     SLocalTransform offset;
 };
 
@@ -24,10 +19,6 @@ static ComponentRegistrar RegisterTransformAnimator(
     [](Component::CManager& manager, Core::SEntity e, const nlohmann::json& j) {
         auto& animator = manager.Emplace<STransformAnimator>(e);
         animator.clip = CStringId{j.value("clip", std::string{})};
-        animator.playback =
-            Core::ParsePlayback(j.value("playback", std::string{"loop"}))
-                .value_or(Core::EPlayback::Loop);
-        animator.speed = j.value("speed", 1.0f);
-        animator.playing = j.value("playing", true);
+        animator.playback = Core::ParsePlaybackSettings(j);
     });
 } // namespace Component

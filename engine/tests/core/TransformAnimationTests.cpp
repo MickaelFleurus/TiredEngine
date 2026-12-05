@@ -12,7 +12,6 @@ namespace {
 
 using Core::ECurve;
 using Core::EEase;
-using Core::EPlayback;
 
 Core::STrack<glm::vec3> TwoKeys(EEase ease = EEase::Linear) {
     return {{{0.0f, glm::vec3{0.0f}, ease}, {2.0f, glm::vec3{100.0f, 0, 0}}}};
@@ -78,12 +77,6 @@ TEST(TransformAnimationTests, SmoothCurveRoundsCorners) {
     EXPECT_LT(*Core::Sample(smooth, 0.9f), 10.0f);
 }
 
-TEST(TransformAnimationTests, PlaybackModesMapTime) {
-    EXPECT_FLOAT_EQ(Core::GetSampleTime(EPlayback::Once, 3.0f, 2.0f), 2.0f);
-    EXPECT_FLOAT_EQ(Core::GetSampleTime(EPlayback::Loop, 2.5f, 2.0f), 0.5f);
-    EXPECT_FLOAT_EQ(Core::GetSampleTime(EPlayback::PingPong, 2.5f, 2.0f), 1.5f);
-}
-
 TEST(TransformAnimationTests, SampleOffsetLeavesMissingTracksAtIdentity) {
     Core::STransformClip clip;
     clip.tracks.position = TwoKeys();
@@ -93,21 +86,6 @@ TEST(TransformAnimationTests, SampleOffsetLeavesMissingTracksAtIdentity) {
     EXPECT_EQ(offset.position, glm::vec3(100.0f, 0.0f, 0.0f));
     EXPECT_NEAR(glm::degrees(glm::roll(offset.rotation)), 90.0f, 1e-3f);
     EXPECT_EQ(offset.scale, glm::vec3(1.0f));
-}
-
-TEST(TransformAnimationTests, OnceFinishesAndPingPongWraps) {
-    Component::STransformAnimator once;
-    once.playback = EPlayback::Once;
-    Core::AdvanceTransformAnimator(once, 2.0f, 3.0f);
-    EXPECT_FLOAT_EQ(once.time, 2.0f);
-    EXPECT_TRUE(once.finished);
-    EXPECT_FALSE(once.playing);
-
-    Component::STransformAnimator pingPong;
-    pingPong.playback = EPlayback::PingPong;
-    Core::AdvanceTransformAnimator(pingPong, 2.0f, 5.0f);
-    EXPECT_FLOAT_EQ(pingPong.time, 1.0f);
-    EXPECT_TRUE(pingPong.playing);
 }
 
 TEST(TransformAnimationTests, OffsetIsAppliedOnTopOfLocalTransform) {
@@ -169,7 +147,7 @@ TEST(TransformAnimationTests, ParsesComponentFromJson) {
     const auto& animator =
         components.GetPool<Component::STransformAnimator>().Get(entity);
     EXPECT_EQ(animator.clip, CStringId{"bob"});
-    EXPECT_EQ(animator.playback, EPlayback::PingPong);
+    EXPECT_EQ(animator.playback.mode, Core::EPlayback::PingPong);
 }
 
 TEST(TransformAnimationTests, ParsesClipFile) {

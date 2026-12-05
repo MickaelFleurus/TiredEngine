@@ -15,25 +15,22 @@ void AdvanceAnimator(Component::SSpriteAnimator& animator,
         animator.current.reset();
         return;
     }
-    const std::size_t count = clip.frames.size();
-    if (animator.playing && clip.frameDuration > 0.0f) {
-        const float length = clip.frameDuration * static_cast<float>(count);
-        animator.time += deltaTime * animator.speed;
-        if (clip.loop) {
-            animator.time = std::fmod(animator.time, length);
-            if (animator.time < 0.0f) {
-                animator.time += length;
-            }
-        } else if (animator.time >= length || animator.time < 0.0f) {
-            animator.time = std::clamp(animator.time, 0.0f, length);
-            animator.playing = false;
-            animator.finished = true;
-        }
-        animator.frame =
-            static_cast<std::size_t>(animator.time / clip.frameDuration);
+    const float duration =
+        clip.frameDuration * static_cast<float>(clip.frames.size());
+    Advance(animator.playback, duration, deltaTime);
+    animator.current = clip.frames[GetFrameIndex(animator, clip)];
+}
+
+std::size_t GetFrameIndex(const Component::SSpriteAnimator& animator,
+                          const SAnimationClip& clip) {
+    if (clip.frames.empty() || clip.frameDuration <= 0.0f) {
+        return 0;
     }
-    animator.frame = std::min(animator.frame, count - 1);
-    animator.current = clip.frames[animator.frame];
+    const float duration =
+        clip.frameDuration * static_cast<float>(clip.frames.size());
+    const float time = GetSampleTime(animator.playback, duration);
+    return std::min(static_cast<std::size_t>(time / clip.frameDuration),
+                    clip.frames.size() - 1);
 }
 
 void UpdateSpriteAnimations(Component::CManager& components,
@@ -56,21 +53,20 @@ void UpdateSpriteAnimations(Component::CManager& components,
 }
 
 void PlayAnimation(Component::CManager& components, SEntity entity,
-                   CStringId clip) {
+                   CStringId clip, EPlayback mode) {
     auto& animators = components.GetPool<Component::SSpriteAnimator>();
     if (!animators.Has(entity)) {
         return;
     }
     animators.Update(entity, [&](Component::SSpriteAnimator& animator) {
-        if (animator.clip == clip && !animator.finished) {
-            animator.playing = true;
+        if (animator.clip == clip && animator.playback.mode == mode &&
+            !animator.playback.finished) {
+            animator.playback.playing = true;
             return;
         }
         animator.clip = clip;
-        animator.time = 0.0f;
-        animator.frame = 0;
-        animator.finished = false;
-        animator.playing = true;
+        animator.playback.mode = mode;
+        Restart(animator.playback);
     });
 }
 

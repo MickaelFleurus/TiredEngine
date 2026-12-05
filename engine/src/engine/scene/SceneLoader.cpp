@@ -26,10 +26,9 @@ SerializeSpriteDisplay(const Component::SSpriteDisplay& display) {
 }
 nlohmann::json
 SerializeTransformAnimator(const Component::STransformAnimator& animator) {
-    return {{"clip", animator.clip.GetName()},
-            {"playback", Core::PlaybackName(animator.playback)},
-            {"speed", animator.speed},
-            {"playing", animator.playing || animator.finished}};
+    nlohmann::json data = {{"clip", animator.clip.GetName()}};
+    Core::WritePlaybackSettings(data, animator.playback);
+    return data;
 }
 } // namespace
 #endif
@@ -168,8 +167,7 @@ bool CSceneLoader::SaveCurrentScene() const {
             auto data = SerializeSpriteDisplay(value);
             data["animation"] = value.animation.GetName();
             data["clip"] = value.clip.GetName();
-            data["speed"] = value.speed;
-            data["playing"] = value.playing || value.finished;
+            Core::WritePlaybackSettings(data, value.playback);
             components["SpriteAnimator"] = std::move(data);
         } else {
             components.erase("SpriteAnimator");

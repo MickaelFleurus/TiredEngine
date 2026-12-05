@@ -18,7 +18,6 @@ SSpriteAnimation ParseSpriteAnimation(const nlohmann::json& json,
 
     for (const auto& [clipName, clipData] : clips->items()) {
         SAnimationClip clip;
-        clip.loop = clipData.value("loop", true);
         const float fps = clipData.value("fps", 10.0f);
         clip.frameDuration = fps > 0.0f ? 1.0f / fps : 0.0f;
 

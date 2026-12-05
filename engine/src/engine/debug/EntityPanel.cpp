@@ -18,6 +18,8 @@
 #include "engine/component/UiComponents.h"
 #include "engine/core/EntityManager.h"
 #include "engine/core/SpriteAnimation.h"
+#include "engine/core/SpriteAnimationSystem.h"
+#include "engine/core/TransformAnimation.h"
 #include "engine/core/TransformAnimatorSystem.h"
 #include "engine/core/TransformSystem.h"
 #include "engine/font/FontHandler.h"
@@ -165,46 +167,41 @@ bool EditClip(Core::STransformClip& clip, float time) {
     return changed;
 }
 
-bool EditTransformPlayback(Component::STransformAnimator& animator,
-                           float duration) {
+bool EditPlayback(Core::SPlayback& playback, float duration) {
     bool changed = false;
     if (ImGui::BeginCombo("Playback",
-                          Core::PlaybackName(animator.playback).data())) {
-        for (const auto option : {Core::EPlayback::Once, Core::EPlayback::Loop,
-                                  Core::EPlayback::PingPong}) {
-            if (ImGui::Selectable(Core::PlaybackName(option).data(),
-                                  option == animator.playback)) {
-                animator.playback = option;
-                animator.time = 0.0f;
-                animator.finished = false;
+                          Core::PlaybackName(playback.mode).data())) {
+        for (const auto mode : {Core::EPlayback::Once, Core::EPlayback::Loop,
+                                Core::EPlayback::PingPong}) {
+            if (ImGui::Selectable(Core::PlaybackName(mode).data(),
+                                  mode == playback.mode)) {
+                playback.mode = mode;
+                Core::Restart(playback);
                 changed = true;
             }
         }
         ImGui::EndCombo();
     }
-    changed |= ImGui::DragFloat("Speed", &animator.speed, 0.01f, -10.0f, 10.0f);
-    if (ImGui::Button(animator.playing ? "Pause" : "Play")) {
-        if (!animator.playing && animator.finished) {
-            animator.time = 0.0f;
-            animator.finished = false;
+    changed |= ImGui::DragFloat("Speed", &playback.speed, 0.01f, -10.0f, 10.0f);
+    if (ImGui::Button(playback.playing ? "Pause" : "Play")) {
+        if (playback.finished) {
+            Core::Restart(playback);
+        } else {
+            playback.playing = !playback.playing;
         }
-        animator.playing = !animator.playing;
         changed = true;
     }
     ImGui::SameLine();
     if (ImGui::Button("Restart")) {
-        animator.time = 0.0f;
-        animator.finished = false;
-        animator.playing = true;
+        Core::Restart(playback);
         changed = true;
     }
-    float time =
-        Core::GetSampleTime(animator.playback, animator.time, duration);
+    float time = Core::GetSampleTime(playback, duration);
     if (ImGui::SliderFloat("Time", &time, 0.0f, std::max(duration, 0.01f),
                            "%.2fs")) {
-        animator.time = time;
-        animator.playing = false;
-        animator.finished = false;
+        playback.time = time;
+        playback.playing = false;
+        playback.finished = false;
         changed = true;
     }
     return changed;
@@ -267,19 +264,14 @@ bool EditAnimator(Component::SSpriteAnimator& animator,
     if (PickId("Animation", animator.animation, animations)) {
         const auto clips = GetClipNames(library, animator.animation);
         animator.clip = clips.empty() ? CStringId{} : CStringId{clips.front()};
-        animator.time = 0.0f;
-        animator.frame = 0;
-        animator.finished = false;
+        Core::Restart(animator.playback);
         changed = true;
     }
     if (PickId("Clip", animator.clip,
                GetClipNames(library, animator.animation))) {
-        animator.time = 0.0f;
-        animator.frame = 0;
-        animator.finished = false;
+        Core::Restart(animator.playback);
         changed = true;
     }
-    changed |= ImGui::DragFloat("Speed", &animator.speed, 0.01f, -10.0f, 10.0f);
     changed |= EditSpriteDisplay(animator);
 
     const auto* clip = library.FindClip(animator.animation, animator.clip);
@@ -288,37 +280,13 @@ bool EditAnimator(Component::SSpriteAnimator& animator,
                            "Unknown animation or clip");
         return changed;
     }
-    if (ImGui::Button(animator.playing ? "Pause" : "Play")) {
-        if (!animator.playing && animator.finished) {
-            animator.time = 0.0f;
-            animator.frame = 0;
-            animator.finished = false;
-        }
-        animator.playing = !animator.playing;
-        changed = true;
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Restart")) {
-        animator.time = 0.0f;
-        animator.frame = 0;
-        animator.finished = false;
-        animator.playing = true;
-        changed = true;
-    }
-    ImGui::SameLine();
-    ImGui::TextDisabled("%s, %.1f fps", clip->loop ? "loop" : "once",
-                        clip->frameDuration > 0.0f ? 1.0f / clip->frameDuration
-                                                   : 0.0f);
-
-    int frame = static_cast<int>(animator.frame);
-    if (ImGui::SliderInt("Frame", &frame, 0,
-                         static_cast<int>(clip->frames.size()) - 1)) {
-        animator.frame = static_cast<std::size_t>(frame);
-        animator.time = clip->frameDuration * static_cast<float>(frame);
-        animator.playing = false;
-        animator.finished = false;
-        changed = true;
-    }
+    changed |= EditPlayback(animator.playback,
+                            clip->frameDuration *
+                                static_cast<float>(clip->frames.size()));
+    ImGui::TextDisabled(
+        "Frame %zu of %zu, %.1f fps", Core::GetFrameIndex(animator, *clip) + 1,
+        clip->frames.size(),
+        clip->frameDuration > 0.0f ? 1.0f / clip->frameDuration : 0.0f);
     return changed;
 }
 
@@ -367,8 +335,7 @@ void CEntityPanel::DrawTransformAnimator(Core::SEntity entity) {
                 changed = true;
             }
             if (changed) {
-                animator.time = 0.0f;
-                animator.finished = false;
+                Core::Restart(animator.playback);
             }
 
             Core::STransformClip* clip = mTransformClips.Find(animator.clip);
@@ -378,12 +345,11 @@ void CEntityPanel::DrawTransformAnimator(Core::SEntity entity) {
                 return changed;
             }
             const float duration = Core::GetDuration(clip->tracks);
-            changed |= EditTransformPlayback(animator, duration);
+            changed |= EditPlayback(animator.playback, duration);
 
             ImGui::SeparatorText("Clip keys");
             ImGui::SetItemTooltip("Shared by every entity using this clip");
-            const float time =
-                Core::GetSampleTime(animator.playback, animator.time, duration);
+            const float time = Core::GetSampleTime(animator.playback, duration);
             if (EditClip(*clip, time)) {
                 mDirtyClips.insert(animator.clip);
             }
