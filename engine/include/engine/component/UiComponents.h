@@ -8,7 +8,7 @@
 #include "engine/component/ComponentManager2.h"
 #include "engine/core/DataTypes.h"
 #include "engine/core/Entity.h"
-#include "engine/core/Playback.h"
+#include "engine/core/Animation.h"
 #include "engine/core/Sprite.h"
 #include "engine/utils/ComponentParserRegistry.h"
 #include "engine/utils/ComponentUtils.h"

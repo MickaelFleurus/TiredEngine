@@ -2,8 +2,7 @@
 
 #include "engine/component/ComponentManager2.h"
 #include "engine/component/UiComponents.h"
-#include "engine/core/SpriteAnimation.h"
-#include "engine/core/SpriteAnimationSystem.h"
+#include "engine/core/Animation.h"
 #include "engine/utils/ComponentParserRegistry.h"
 
 namespace {
@@ -139,7 +138,7 @@ TEST(SpriteAnimationTests, AnimatorReplacesSpriteWhenLoaded) {
 }
 
 TEST(SpriteAnimationTests, SystemUsesLibraryAndClearsUnknownClips) {
-    Core::CAnimationLibrary library;
+    Core::CSpriteAnimationLibrary library;
     Core::SSpriteAnimation animation;
     animation.clips.emplace(CStringId{"walk"}, MakeClip(4));
     library.Add(CStringId{"hero"}, std::move(animation));

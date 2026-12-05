@@ -16,11 +16,8 @@
 #include "engine/component/TransformAnimatorComponent.h"
 #include "engine/component/TransformComponent.h"
 #include "engine/component/UiComponents.h"
+#include "engine/core/Animation.h"
 #include "engine/core/EntityManager.h"
-#include "engine/core/SpriteAnimation.h"
-#include "engine/core/SpriteAnimationSystem.h"
-#include "engine/core/TransformAnimation.h"
-#include "engine/core/TransformAnimatorSystem.h"
 #include "engine/core/TransformSystem.h"
 #include "engine/font/FontHandler.h"
 #include "engine/renderer/SpriteManager.h"
@@ -77,15 +74,15 @@ bool EditTransform(Component::SLocalTransform& transform) {
     return changed;
 }
 
-bool PickEase(Core::EEase& ease) {
+template <typename Enum>
+bool PickEnum(const char* label, Enum& value,
+              std::initializer_list<Enum> options) {
     bool changed = false;
-    if (ImGui::BeginCombo("##ease", Core::EaseName(ease).data())) {
-        for (const auto option :
-             {Core::EEase::Linear, Core::EEase::Step, Core::EEase::In,
-              Core::EEase::Out, Core::EEase::InOut}) {
-            if (ImGui::Selectable(Core::EaseName(option).data(),
-                                  option == ease)) {
-                ease = option;
+    if (ImGui::BeginCombo(label, Core::EnumName(value).c_str())) {
+        for (const auto option : options) {
+            if (ImGui::Selectable(Core::EnumName(option).c_str(),
+                                  option == value)) {
+                value = option;
                 changed = true;
             }
         }
@@ -120,7 +117,10 @@ bool EditTrack(const char* label, Core::STrack<T>& track, float time,
         changed |= editValue(key.value);
         ImGui::SameLine();
         ImGui::SetNextItemWidth(70.0f);
-        changed |= PickEase(key.ease);
+        changed |=
+            PickEnum("##ease", key.ease,
+                     {Core::EEase::Linear, Core::EEase::Step, Core::EEase::In,
+                      Core::EEase::Out, Core::EEase::InOut});
         ImGui::SetItemTooltip("Easing towards the next key");
         ImGui::SameLine();
         if (ImGui::SmallButton("x")) {
@@ -169,18 +169,11 @@ bool EditClip(Core::STransformClip& clip, float time) {
 
 bool EditPlayback(Core::SPlayback& playback, float duration) {
     bool changed = false;
-    if (ImGui::BeginCombo("Playback",
-                          Core::PlaybackName(playback.mode).data())) {
-        for (const auto mode : {Core::EPlayback::Once, Core::EPlayback::Loop,
-                                Core::EPlayback::PingPong}) {
-            if (ImGui::Selectable(Core::PlaybackName(mode).data(),
-                                  mode == playback.mode)) {
-                playback.mode = mode;
-                Core::Restart(playback);
-                changed = true;
-            }
-        }
-        ImGui::EndCombo();
+    if (PickEnum("Playback", playback.mode,
+                 {Core::EPlayback::Once, Core::EPlayback::Loop,
+                  Core::EPlayback::PingPong})) {
+        Core::Restart(playback);
+        changed = true;
     }
     changed |= ImGui::DragFloat("Speed", &playback.speed, 0.01f, -10.0f, 10.0f);
     if (ImGui::Button(playback.playing ? "Pause" : "Play")) {
@@ -245,8 +238,9 @@ bool PickId(const char* label, CStringId& value,
     return true;
 }
 
-std::vector<std::string> GetClipNames(const Core::CAnimationLibrary& library,
-                                      CStringId animation) {
+std::vector<std::string>
+GetClipNames(const Core::CSpriteAnimationLibrary& library,
+             CStringId animation) {
     std::vector<std::string> names;
     if (const auto* found = library.Find(animation)) {
         for (const auto& [clip, data] : found->clips) {
@@ -258,7 +252,7 @@ std::vector<std::string> GetClipNames(const Core::CAnimationLibrary& library,
 }
 
 bool EditAnimator(Component::SSpriteAnimator& animator,
-                  const Core::CAnimationLibrary& library,
+                  const Core::CSpriteAnimationLibrary& library,
                   const std::vector<std::string>& animations) {
     bool changed = false;
     if (PickId("Animation", animator.animation, animations)) {
@@ -274,18 +268,17 @@ bool EditAnimator(Component::SSpriteAnimator& animator,
     }
     changed |= EditSpriteDisplay(animator);
 
-    const auto* clip = library.FindClip(animator.animation, animator.clip);
+    const auto* clip =
+        Core::FindClip(library, animator.animation, animator.clip);
     if (!clip) {
         ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f),
                            "Unknown animation or clip");
         return changed;
     }
-    changed |= EditPlayback(animator.playback,
-                            clip->frameDuration *
-                                static_cast<float>(clip->frames.size()));
+    changed |= EditPlayback(animator.playback, Core::GetDuration(*clip));
     ImGui::TextDisabled(
-        "Frame %zu of %zu, %.1f fps", Core::GetFrameIndex(animator, *clip) + 1,
-        clip->frames.size(),
+        "Frame %zu of %zu, %.1f fps",
+        Core::GetFrameIndex(animator.playback, *clip) + 1, clip->frames.size(),
         clip->frameDuration > 0.0f ? 1.0f / clip->frameDuration : 0.0f);
     return changed;
 }

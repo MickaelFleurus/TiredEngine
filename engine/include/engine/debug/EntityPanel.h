@@ -6,6 +6,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "engine/core/Animation.h"
 #include "engine/core/Entity.h"
 #include "engine/debug/IPanel.h"
 #include "engine/utils/StringId.h"
@@ -16,7 +17,6 @@ class CManager;
 
 namespace Core {
 class CEntityManager;
-class CTransformClipLibrary;
 } // namespace Core
 
 namespace Font {

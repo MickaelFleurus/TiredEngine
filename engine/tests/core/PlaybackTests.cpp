@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include "engine/core/Playback.h"
+#include "engine/core/Animation.h"
 
 namespace {
 

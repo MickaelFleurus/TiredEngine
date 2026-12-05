@@ -3,9 +3,8 @@
 
 #include "engine/component/ComponentManager2.h"
 #include "engine/component/TransformAnimatorComponent.h"
+#include "engine/core/Animation.h"
 #include "engine/core/EntityManager.h"
-#include "engine/core/TransformAnimation.h"
-#include "engine/core/TransformAnimatorSystem.h"
 #include "engine/core/TransformSystem.h"
 
 namespace {

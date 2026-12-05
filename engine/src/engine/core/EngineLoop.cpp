@@ -2,8 +2,7 @@
 
 #include <SDL3/SDL.h>
 
-#include "engine/core/SpriteAnimationSystem.h"
-#include "engine/core/TransformAnimatorSystem.h"
+#include "engine/core/Animation.h"
 #include "engine/core/TransformSystem.h"
 #include "engine/renderer/Window.h"
 #include "engine/scene/AbstractScene.h"
@@ -42,7 +41,8 @@ CEngineLoop::CEngineLoop(System::CSystem& system, Vulkan::SContext& context,
     , mInputs()
     , mLastFrameTime(std::chrono::high_resolution_clock::now()) {
     mTransformClips.LoadFolder(
-        system.GetFileHandler().GetAssetsFolder("motions"));
+        system.GetFileHandler().GetAssetsFolder("motions"),
+        Core::ParseTransformClip);
 #ifdef EDITOR_MODE
     mDebugUi = std::make_unique<Debug::CDebugUi>(context, swapchain);
     mDebugUi->AddPanel<Debug::CStatsPanel>(mEntityManager, mComponentManager);
