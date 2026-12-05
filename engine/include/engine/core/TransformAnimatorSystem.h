@@ -8,11 +8,7 @@ struct STransformAnimator;
 } // namespace Component
 
 namespace Core {
-struct STransformClip;
 class CTransformClipLibrary;
-
-const STransformClip* ResolveClip(const Component::STransformAnimator& animator,
-                                  const CTransformClipLibrary& clips);
 
 void AdvanceTransformAnimator(Component::STransformAnimator& animator,
                               float duration, float deltaTime);

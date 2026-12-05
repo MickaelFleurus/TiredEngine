@@ -26,14 +26,10 @@ SerializeSpriteDisplay(const Component::SSpriteDisplay& display) {
 }
 nlohmann::json
 SerializeTransformAnimator(const Component::STransformAnimator& animator) {
-    nlohmann::json data =
-        animator.clip.IsEmpty()
-            ? Core::SerializeTransformClip(animator.inlineClip)
-            : nlohmann::json{{"clip", animator.clip.GetName()}};
-    data["playback"] = Core::PlaybackName(animator.playback);
-    data["speed"] = animator.speed;
-    data["playing"] = animator.playing || animator.finished;
-    return data;
+    return {{"clip", animator.clip.GetName()},
+            {"playback", Core::PlaybackName(animator.playback)},
+            {"speed", animator.speed},
+            {"playing", animator.playing || animator.finished}};
 }
 } // namespace
 #endif

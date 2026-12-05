@@ -48,7 +48,7 @@ CEngineLoop::CEngineLoop(System::CSystem& system, Vulkan::SContext& context,
     mDebugUi->AddPanel<Debug::CStatsPanel>(mEntityManager, mComponentManager);
     mDebugUi->AddPanel<Debug::CEntityPanel>(
         mEntityManager, mComponentManager, mSpriteManager, mTransformClips,
-        mFontHandler);
+        mFontHandler, system.GetFileHandler());
 #endif
 }
 

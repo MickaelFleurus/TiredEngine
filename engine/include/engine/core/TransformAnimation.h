@@ -64,11 +64,16 @@ public:
     void Add(CStringId name, STransformClip clip);
     void LoadFolder(const std::filesystem::path& folder);
     const STransformClip* Find(CStringId name) const;
+    STransformClip* Find(CStringId name);
+    const std::filesystem::path& GetFolder() const {
+        return mFolder;
+    }
 #ifdef EDITOR_MODE
     std::vector<std::string> GetNames() const;
 #endif
 
 private:
     std::unordered_map<CStringId, STransformClip, CStringIdHash> mClips;
+    std::filesystem::path mFolder;
 };
 } // namespace Core

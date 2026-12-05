@@ -294,6 +294,7 @@ void CTransformClipLibrary::Add(CStringId name, STransformClip clip) {
 
 void CTransformClipLibrary::LoadFolder(const std::filesystem::path& folder) {
     mClips.clear();
+    mFolder = folder;
     std::error_code error;
     if (!std::filesystem::is_directory(folder, error)) {
         return;
@@ -314,6 +315,11 @@ void CTransformClipLibrary::LoadFolder(const std::filesystem::path& folder) {
 }
 
 const STransformClip* CTransformClipLibrary::Find(CStringId name) const {
+    const auto it = mClips.find(name);
+    return it == mClips.end() ? nullptr : &it->second;
+}
+
+STransformClip* CTransformClipLibrary::Find(CStringId name) {
     const auto it = mClips.find(name);
     return it == mClips.end() ? nullptr : &it->second;
 }

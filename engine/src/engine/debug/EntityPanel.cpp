@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <fstream>
 #include <span>
 #include <unordered_map>
 #include <unordered_set>
@@ -21,6 +22,7 @@
 #include "engine/core/TransformSystem.h"
 #include "engine/font/FontHandler.h"
 #include "engine/renderer/SpriteManager.h"
+#include "engine/utils/FileHandler.h"
 
 namespace {
 
@@ -128,7 +130,7 @@ bool EditTrack(const char* label, Core::STrack<T>& track, float time,
         keys.erase(keys.begin() + static_cast<std::ptrdiff_t>(*removed));
         changed = true;
     }
-    const std::string add = std::format("Add key at {:.2f}s", time);
+    const std::string add = std::format("Add key at {:.2f}s###AddKey", time);
     if (ImGui::SmallButton(add.c_str()) &&
         std::ranges::none_of(keys, [time](const auto& key) {
             return std::abs(key.time - time) < 1e-3f;
@@ -163,37 +165,9 @@ bool EditClip(Core::STransformClip& clip, float time) {
     return changed;
 }
 
-bool PickClip(Component::STransformAnimator& animator,
-              const std::vector<std::string>& clipNames) {
-    constexpr const char* kInline = "(inline)";
-    const std::string current =
-        animator.clip.IsEmpty() ? kInline : animator.clip.GetName();
+bool EditTransformPlayback(Component::STransformAnimator& animator,
+                           float duration) {
     bool changed = false;
-    if (ImGui::BeginCombo("Clip", current.c_str())) {
-        if (ImGui::Selectable(kInline, animator.clip.IsEmpty())) {
-            animator.clip = CStringId{};
-            changed = true;
-        }
-        for (const auto& name : clipNames) {
-            if (ImGui::Selectable(name.c_str(), name == current)) {
-                animator.clip = CStringId{name};
-                changed = true;
-            }
-        }
-        ImGui::EndCombo();
-    }
-    ImGui::SetItemTooltip("Shared clips are loaded from assets/motions");
-    if (changed) {
-        animator.time = 0.0f;
-        animator.finished = false;
-    }
-    return changed;
-}
-
-bool EditTransformAnimator(Component::STransformAnimator& animator,
-                           const Core::CTransformClipLibrary& clips,
-                           const std::vector<std::string>& clipNames) {
-    bool changed = PickClip(animator, clipNames);
     if (ImGui::BeginCombo("Playback",
                           Core::PlaybackName(animator.playback).data())) {
         for (const auto option : {Core::EPlayback::Once, Core::EPlayback::Loop,
@@ -209,13 +183,6 @@ bool EditTransformAnimator(Component::STransformAnimator& animator,
         ImGui::EndCombo();
     }
     changed |= ImGui::DragFloat("Speed", &animator.speed, 0.01f, -10.0f, 10.0f);
-
-    const Core::STransformClip* clip = Core::ResolveClip(animator, clips);
-    if (!clip) {
-        ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "Unknown clip");
-        return changed;
-    }
-
     if (ImGui::Button(animator.playing ? "Pause" : "Play")) {
         if (!animator.playing && animator.finished) {
             animator.time = 0.0f;
@@ -231,8 +198,6 @@ bool EditTransformAnimator(Component::STransformAnimator& animator,
         animator.playing = true;
         changed = true;
     }
-
-    const float duration = Core::GetDuration(clip->tracks);
     float time =
         Core::GetSampleTime(animator.playback, animator.time, duration);
     if (ImGui::SliderFloat("Time", &time, 0.0f, std::max(duration, 0.01f),
@@ -242,24 +207,6 @@ bool EditTransformAnimator(Component::STransformAnimator& animator,
         animator.finished = false;
         changed = true;
     }
-
-    if (animator.clip.IsEmpty()) {
-        changed |= EditClip(animator.inlineClip, time);
-        return changed;
-    }
-    ImGui::TextDisabled("Shared clip, edit assets/motions/%s.json",
-                        animator.clip.GetName().c_str());
-    if (ImGui::SmallButton("Copy to inline")) {
-        animator.inlineClip = *clip;
-        animator.clip = CStringId{};
-        changed = true;
-    }
-    ImGui::SetItemTooltip("Make an editable copy of this clip for this "
-                          "entity only");
-    auto preview = *clip;
-    ImGui::BeginDisabled();
-    EditClip(preview, time);
-    ImGui::EndDisabled();
     return changed;
 }
 
@@ -382,13 +329,15 @@ namespace Debug {
 CEntityPanel::CEntityPanel(Core::CEntityManager& entities,
                            Component::CManager& components,
                            const Renderer::CSpriteManager& sprites,
-                           const Core::CTransformClipLibrary& transformClips,
-                           Font::CFontHandler& fonts)
+                           Core::CTransformClipLibrary& transformClips,
+                           Font::CFontHandler& fonts,
+                           const Utils::CFileHandler& fileHandler)
     : mEntities(entities)
     , mComponents(components)
     , mSprites(sprites)
     , mTransformClips(transformClips)
-    , mFonts(fonts) {
+    , mFonts(fonts)
+    , mFileHandler(fileHandler) {
 }
 
 std::vector<std::string> CEntityPanel::GetSpriteNames() const {
@@ -398,6 +347,70 @@ std::vector<std::string> CEntityPanel::GetSpriteNames() const {
     }
     std::ranges::sort(names);
     return names;
+}
+
+void CEntityPanel::DrawTransformAnimator(Core::SEntity entity) {
+    const auto clipNames = mTransformClips.GetNames();
+    EditComponent<Component::STransformAnimator>(
+        mComponents, entity, "Transform animator", true,
+        [&](Component::STransformAnimator& animator) {
+            bool changed = PickId("Clip", animator.clip, clipNames);
+            ImGui::SetNextItemWidth(160.0f);
+            ImGui::InputTextWithHint("##NewClip", "new clip name",
+                                     &mNewClipName);
+            ImGui::SameLine();
+            if (ImGui::Button("New clip") && !mNewClipName.empty()) {
+                animator.clip = CStringId{mNewClipName};
+                mTransformClips.Add(animator.clip, {});
+                mDirtyClips.insert(animator.clip);
+                mNewClipName.clear();
+                changed = true;
+            }
+            if (changed) {
+                animator.time = 0.0f;
+                animator.finished = false;
+            }
+
+            Core::STransformClip* clip = mTransformClips.Find(animator.clip);
+            if (!clip) {
+                ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f),
+                                   "Unknown clip");
+                return changed;
+            }
+            const float duration = Core::GetDuration(clip->tracks);
+            changed |= EditTransformPlayback(animator, duration);
+
+            ImGui::SeparatorText("Clip keys");
+            ImGui::SetItemTooltip("Shared by every entity using this clip");
+            const float time =
+                Core::GetSampleTime(animator.playback, animator.time, duration);
+            if (EditClip(*clip, time)) {
+                mDirtyClips.insert(animator.clip);
+            }
+            const bool dirty = mDirtyClips.contains(animator.clip);
+            ImGui::BeginDisabled(!dirty);
+            if (ImGui::Button(dirty ? "Save clip *" : "Save clip")) {
+                SaveClip(animator.clip);
+            }
+            ImGui::EndDisabled();
+            return changed;
+        });
+}
+
+void CEntityPanel::SaveClip(CStringId name) {
+    const auto* clip = mTransformClips.Find(name);
+    if (!clip) {
+        return;
+    }
+    const auto runtimePath =
+        mTransformClips.GetFolder() / (name.GetName() + ".json");
+    const auto sourcePath = mFileHandler.ResolveSourceAssetPath(runtimePath);
+    const std::string text = Core::SerializeTransformClip(*clip).dump(4) + "\n";
+    for (const auto& path : {sourcePath, runtimePath}) {
+        std::ofstream output(path);
+        output << text;
+    }
+    mDirtyClips.erase(name);
 }
 
 std::vector<std::string> CEntityPanel::GetAnimationNames() const {
@@ -551,12 +564,7 @@ void CEntityPanel::DrawInspector(Core::SEntity entity) {
     const auto sprites = GetSpriteNames();
     EditComponent<Component::SLocalTransform>(mComponents, entity, "Transform",
                                               false, EditTransform);
-    const auto clipNames = mTransformClips.GetNames();
-    EditComponent<Component::STransformAnimator>(
-        mComponents, entity, "Transform animator", true,
-        [&](Component::STransformAnimator& animator) {
-            return EditTransformAnimator(animator, mTransformClips, clipNames);
-        });
+    DrawTransformAnimator(entity);
     EditComponent<Component::SText>(
         mComponents, entity, "Text", true,
         [&fonts](Component::SText& text) { return EditText(text, fonts); });

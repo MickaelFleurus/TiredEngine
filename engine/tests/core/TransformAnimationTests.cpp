@@ -121,10 +121,12 @@ TEST(TransformAnimationTests, OffsetIsAppliedOnTopOfLocalTransform) {
     components.GetPool<Component::SWorldTransform>().Create(entity);
     auto& animator =
         components.GetPool<Component::STransformAnimator>().Create(entity);
-    animator.inlineClip.tracks.position = TwoKeys();
-    animator.inlineClip.tracks.scale = {{{0.0f, glm::vec3{1.5f}}}};
-
-    const Core::CTransformClipLibrary clips;
+    animator.clip = CStringId{"slide"};
+    Core::STransformClip clip;
+    clip.tracks.position = TwoKeys();
+    clip.tracks.scale = {{{0.0f, glm::vec3{1.5f}}}};
+    Core::CTransformClipLibrary clips;
+    clips.Add(CStringId{"slide"}, clip);
     Core::UpdateTransformAnimations(components, clips, 1.5f);
     Core::UpdateWorldTransforms(entities, components);
 
@@ -160,9 +162,18 @@ TEST(TransformAnimationTests, SharedClipIsUsedAndMissingClipHasNoOffset) {
 TEST(TransformAnimationTests, ParsesComponentFromJson) {
     Component::CManager components;
     const Core::SEntity entity{0, 0};
-    ComponentRegistry::Apply("TransformAnimator", components, entity,
-                             nlohmann::json::parse(R"({
-        "playback": "pingPong", "clip": "bob",
+    ComponentRegistry::Apply(
+        "TransformAnimator", components, entity,
+        nlohmann::json::parse(R"({"clip": "bob", "playback": "pingPong"})"));
+
+    const auto& animator =
+        components.GetPool<Component::STransformAnimator>().Get(entity);
+    EXPECT_EQ(animator.clip, CStringId{"bob"});
+    EXPECT_EQ(animator.playback, EPlayback::PingPong);
+}
+
+TEST(TransformAnimationTests, ParsesClipFile) {
+    const auto clip = Core::ParseTransformClip(nlohmann::json::parse(R"({
         "position": {"curve": "smooth", "keys": [
             {"time": 1, "value": [5, 6], "ease": "inOut"},
             {"time": 0, "value": [1, 2, 3]}]},
@@ -170,11 +181,6 @@ TEST(TransformAnimationTests, ParsesComponentFromJson) {
         "scale": [{"time": 0, "value": [2, 2]}]
     })"));
 
-    const auto& animator =
-        components.GetPool<Component::STransformAnimator>().Get(entity);
-    const auto& clip = animator.inlineClip;
-    EXPECT_EQ(animator.clip, CStringId{"bob"});
-    EXPECT_EQ(animator.playback, EPlayback::PingPong);
     EXPECT_EQ(clip.tracks.position.curve, ECurve::Smooth);
     ASSERT_EQ(clip.tracks.position.keys.size(), 2u);
     EXPECT_EQ(clip.tracks.position.keys[0].value, glm::vec3(1, 2, 3));

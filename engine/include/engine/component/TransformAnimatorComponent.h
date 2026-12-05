@@ -11,7 +11,6 @@
 namespace Component {
 struct STransformAnimator {
     CStringId clip;
-    Core::STransformClip inlineClip;
     Core::EPlayback playback{Core::EPlayback::Loop};
     float speed{1.0f};
     bool playing{true};
@@ -25,7 +24,6 @@ static ComponentRegistrar RegisterTransformAnimator(
     [](Component::CManager& manager, Core::SEntity e, const nlohmann::json& j) {
         auto& animator = manager.Emplace<STransformAnimator>(e);
         animator.clip = CStringId{j.value("clip", std::string{})};
-        animator.inlineClip = Core::ParseTransformClip(j);
         animator.playback =
             Core::ParsePlayback(j.value("playback", std::string{"loop"}))
                 .value_or(Core::EPlayback::Loop);

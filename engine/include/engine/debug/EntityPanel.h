@@ -3,10 +3,12 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "engine/core/Entity.h"
 #include "engine/debug/IPanel.h"
+#include "engine/utils/StringId.h"
 
 namespace Component {
 class CManager;
@@ -25,14 +27,19 @@ namespace Renderer {
 class CSpriteManager;
 }
 
+namespace Utils {
+class CFileHandler;
+}
+
 namespace Debug {
 class CEntityPanel : public IPanel {
 public:
     CEntityPanel(Core::CEntityManager& entities,
                  Component::CManager& components,
                  const Renderer::CSpriteManager& sprites,
-                 const Core::CTransformClipLibrary& transformClips,
-                 Font::CFontHandler& fonts);
+                 Core::CTransformClipLibrary& transformClips,
+                 Font::CFontHandler& fonts,
+                 const Utils::CFileHandler& fileHandler);
 
     const char* GetName() const override {
         return "Entities";
@@ -46,6 +53,8 @@ private:
                   std::span<const Core::SEntity> children);
     void DrawParent(Core::SEntity entity);
     void DrawInspector(Core::SEntity entity);
+    void DrawTransformAnimator(Core::SEntity entity);
+    void SaveClip(CStringId name);
     void DrawName(Core::SEntity entity);
     void DrawDelete(Core::SEntity entity);
     void DrawAddComponent(Core::SEntity entity,
@@ -65,10 +74,13 @@ private:
     Core::CEntityManager& mEntities;
     Component::CManager& mComponents;
     const Renderer::CSpriteManager& mSprites;
-    const Core::CTransformClipLibrary& mTransformClips;
+    Core::CTransformClipLibrary& mTransformClips;
     Font::CFontHandler& mFonts;
+    const Utils::CFileHandler& mFileHandler;
     std::optional<Core::SEntity> mSelected;
     std::string mFilter;
+    std::string mNewClipName;
+    std::unordered_set<CStringId, CStringIdHash> mDirtyClips;
     std::optional<Core::SEntity> mNameBufferOwner;
     std::string mNameBuffer;
     bool mRenameFailed = false;

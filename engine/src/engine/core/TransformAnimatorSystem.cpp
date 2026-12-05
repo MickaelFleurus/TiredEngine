@@ -8,12 +8,6 @@
 
 namespace Core {
 
-const STransformClip* ResolveClip(const Component::STransformAnimator& animator,
-                                  const CTransformClipLibrary& clips) {
-    return animator.clip.IsEmpty() ? &animator.inlineClip
-                                   : clips.Find(animator.clip);
-}
-
 void AdvanceTransformAnimator(Component::STransformAnimator& animator,
                               float duration, float deltaTime) {
     if (!animator.playing || duration <= 0.0f) {
@@ -44,7 +38,7 @@ void UpdateTransformAnimations(Component::CManager& components,
         animators.Update(
             animators.GetEntity(index),
             [&](Component::STransformAnimator& animator) {
-                const STransformClip* clip = ResolveClip(animator, clips);
+                const STransformClip* clip = clips.Find(animator.clip);
                 if (!clip) {
                     animator.offset = {};
                     return;
