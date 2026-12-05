@@ -365,50 +365,10 @@
                     ]
                 },
                 "TransformAnimator": {
+                    "clip": "bob",
                     "playback": "pingPong",
-                    "relative": true,
                     "speed": 1.0,
-                    "playing": true,
-                    "position": [
-                        {
-                            "time": 0.0,
-                            "value": [
-                                0.0,
-                                0.0,
-                                0.0
-                            ],
-                            "ease": "inOut"
-                        },
-                        {
-                            "time": 0.6,
-                            "value": [
-                                0.0,
-                                -24.0,
-                                0.0
-                            ],
-                            "ease": "linear"
-                        }
-                    ],
-                    "scale": [
-                        {
-                            "time": 0.0,
-                            "value": [
-                                1.0,
-                                1.0,
-                                1.0
-                            ],
-                            "ease": "inOut"
-                        },
-                        {
-                            "time": 0.6,
-                            "value": [
-                                1.15,
-                                1.15,
-                                1.0
-                            ],
-                            "ease": "linear"
-                        }
-                    ]
+                    "playing": true
                 }
             }
         }
