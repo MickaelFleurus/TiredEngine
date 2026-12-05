@@ -9,6 +9,8 @@ struct SDL_Surface;
 
 namespace Utils {
 
+bool ExtractBundledAssets(const std::filesystem::path& destination);
+
 class CFileHandler {
 public:
     enum class ETextureExtension { PNG, JPG };

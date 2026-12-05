@@ -5,6 +5,7 @@
 #include <ctime>
 #include <filesystem>
 
+#include <SDL3/SDL_log.h>
 #include <vulkan/vulkan.h>
 
 namespace {
@@ -128,8 +129,11 @@ void Logger::FlushMessage(const LogMessage& msg) {
     std::string line = std::format("[{}] [{}] {} ({}:{})", timeStamp, levelStr,
                                    msg.text, msg.file, msg.line);
 
-    // Console
+#ifdef __ANDROID__
+    SDL_Log("%s", line.c_str());
+#else
     std::cout << line << "\n";
+#endif
 
     // File
     if (s_File.is_open()) {
