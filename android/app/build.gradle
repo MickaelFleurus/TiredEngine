@@ -1,0 +1,68 @@
+plugins {
+    id 'com.android.application'
+}
+
+def repositoryRoot = rootProject.projectDir.parentFile
+def hostCmake = project.findProperty('tired.hostCmake') ?: 'cmake'
+def hostAssetsBuildDir = new File(rootProject.projectDir, 'build/host-assets')
+
+tasks.register('configureHostAssets', Exec) {
+    commandLine hostCmake, '-S', repositoryRoot, '-B', hostAssetsBuildDir,
+        '-DTIRED_ASSETS_ONLY=ON', '-DCMAKE_BUILD_TYPE=Release'
+}
+
+tasks.register('packageHostAssets', Exec) {
+    dependsOn 'configureHostAssets'
+    commandLine hostCmake, '--build', hostAssetsBuildDir, '--target', 'GameAssets'
+}
+
+android {
+    namespace = 'com.potatothunder.breakout'
+    compileSdk = 35
+    ndkVersion = '28.2.13676358'
+
+    defaultConfig {
+        applicationId = 'com.potatothunder.breakout'
+        minSdk = 33
+        targetSdk = 35
+        versionCode = 1
+        versionName = '0.1'
+
+        externalNativeBuild {
+            cmake {
+                arguments '-DANDROID_STL=c++_static', '-DEDITOR_MODE=OFF'
+                abiFilters 'arm64-v8a', 'x86_64'
+                targets 'main'
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file('../../CMakeLists.txt')
+            version = '3.31.6'
+        }
+    }
+
+    sourceSets {
+        main {
+            assets.srcDirs += new File(hostAssetsBuildDir, 'assets')
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled = false
+            signingConfig = signingConfigs.debug
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    lint {
+        abortOnError = false
+    }
+}
+
+tasks.named('preBuild') {
+    dependsOn 'packageHostAssets'
+}
