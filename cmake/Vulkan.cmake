@@ -1,5 +1,9 @@
 function(setup_vulkan)
     # Find Vulkan package
+    if(ANDROID)
+        find_package(Vulkan REQUIRED)
+        return()
+    endif()
     find_package(Vulkan REQUIRED COMPONENTS glslc)
     
     if(NOT Vulkan_FOUND)

@@ -3,6 +3,7 @@
 #define VMA_IMPLEMENTATION
 
 #include <SDL3/SDL.h>
+#include <SDL3/SDL_main.h>
 #include <core/GameLoop.h>
 #include <engine/system/System.h>
 #include <engine/utils/AssetParser.h>

@@ -14,6 +14,16 @@ set(TIREDPACKER_ATLAS_OUTPUT_DIR
     "${CMAKE_BINARY_DIR}/assets/sprites/"
 )
 
+if(ANDROID)
+    add_library(TiredPackerReadingLib STATIC
+        "${TIREDPACKER_SOURCE_DIR}/src/AtlasReader.cpp")
+    target_include_directories(TiredPackerReadingLib PUBLIC
+        "${TIREDPACKER_SOURCE_DIR}/src")
+    target_link_libraries(TiredPackerReadingLib PRIVATE
+        nlohmann_json::nlohmann_json)
+    return()
+endif()
+
 add_subdirectory("${TIREDPACKER_SOURCE_DIR}" "${TIREDPACKER_BINARY_DIR}")
 
 add_custom_target(GenerateAtlases

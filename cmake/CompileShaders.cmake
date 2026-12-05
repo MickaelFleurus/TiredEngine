@@ -1,5 +1,8 @@
-# Function to compile shaders and place them in the target's directory
 function(compile_shaders_to_target target)
+    compile_shaders(${target} "$<TARGET_FILE_DIR:${target}>/assets")
+endfunction()
+
+function(compile_shaders target destination)
     # Find Vulkan package to get glslc
     find_package(Vulkan REQUIRED)
     
@@ -31,11 +34,11 @@ function(compile_shaders_to_target target)
         get_filename_component(FILE_NAME ${SHADER} NAME)
         
         # Output SPIR-V to target's shader directory
-        set(SPIRV_OUTPUT "$<TARGET_FILE_DIR:${target}>/assets/shaders/${FILE_NAME}.spv")
+        set(SPIRV_OUTPUT "${destination}/shaders/${FILE_NAME}.spv")
         
         add_custom_command(
             TARGET ${target} POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${target}>/assets/shaders"
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${destination}/shaders"
             COMMAND ${Vulkan_GLSLC_EXECUTABLE} ${SHADER} -o ${SPIRV_OUTPUT}
             COMMENT "Compiling shader ${FILE_NAME} to SPIR-V"
             VERBATIM
