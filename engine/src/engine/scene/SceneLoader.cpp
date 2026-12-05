@@ -130,11 +130,7 @@ bool CSceneLoader::SaveCurrentScene() const {
         entityData.erase("parent");
 
         if (localTransforms.Has(entity)) {
-            const bool animated = transformAnimators.Has(entity) &&
-                                  transformAnimators.Get(entity).rest;
-            const auto& transform = animated
-                                        ? *transformAnimators.Get(entity).rest
-                                        : localTransforms.Get(entity);
+            const auto& transform = localTransforms.Get(entity);
             const auto& p = transform.position;
             const auto& r = transform.rotation;
             const auto& s = transform.scale;

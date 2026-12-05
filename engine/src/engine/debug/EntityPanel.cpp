@@ -144,28 +144,20 @@ bool EditTrack(const char* label, Core::STrack<T>& track, float time,
     return changed;
 }
 
-bool EditClip(Core::STransformClip& clip, float time,
-              const Component::SLocalTransform& rest) {
-    bool changed = ImGui::Checkbox("Relative to rest pose", &clip.relative);
-    ImGui::SetItemTooltip("Keys are offsets from the rest pose instead of "
-                          "absolute values");
-    const bool relative = clip.relative;
+bool EditClip(Core::STransformClip& clip, float time) {
     auto& tracks = clip.tracks;
-    changed |= EditTrack<glm::vec3>(
-        "Position", tracks.position, time,
-        relative ? glm::vec3{0.0f} : rest.position, [](glm::vec3& value) {
-            return ImGui::DragFloat3("##value", &value.x, 1.0f);
-        });
+    bool changed = EditTrack<glm::vec3>("Position", tracks.position, time,
+                                        glm::vec3{0.0f}, [](glm::vec3& value) {
+                                            return ImGui::DragFloat3(
+                                                "##value", &value.x, 1.0f);
+                                        });
     changed |= EditTrack<float>(
-        "Rotation", tracks.rotation, time,
-        relative ? 0.0f : glm::degrees(glm::roll(rest.rotation)),
-        [](float& value) {
+        "Rotation", tracks.rotation, time, 0.0f, [](float& value) {
             return ImGui::DragFloat("##value", &value, 0.5f, 0.0f, 0.0f,
                                     "%.1f deg");
         });
     changed |= EditTrack<glm::vec3>(
-        "Scale", tracks.scale, time, relative ? glm::vec3{1.0f} : rest.scale,
-        [](glm::vec3& value) {
+        "Scale", tracks.scale, time, glm::vec3{1.0f}, [](glm::vec3& value) {
             return ImGui::DragFloat3("##value", &value.x, 0.01f);
         });
     return changed;
@@ -251,9 +243,8 @@ bool EditTransformAnimator(Component::STransformAnimator& animator,
         changed = true;
     }
 
-    const auto& rest = animator.rest.value_or(Component::SLocalTransform{});
     if (animator.clip.IsEmpty()) {
-        changed |= EditClip(animator.inlineClip, time, rest);
+        changed |= EditClip(animator.inlineClip, time);
         return changed;
     }
     ImGui::TextDisabled("Shared clip, edit assets/motions/%s.json",
@@ -267,7 +258,7 @@ bool EditTransformAnimator(Component::STransformAnimator& animator,
                           "entity only");
     auto preview = *clip;
     ImGui::BeginDisabled();
-    EditClip(preview, time, rest);
+    EditClip(preview, time);
     ImGui::EndDisabled();
     return changed;
 }
@@ -558,33 +549,14 @@ void CEntityPanel::DrawInspector(Core::SEntity entity) {
 
     const auto fonts = GetFontNames();
     const auto sprites = GetSpriteNames();
-    auto& transformAnimators =
-        mComponents.GetPool<Component::STransformAnimator>();
-    if (transformAnimators.Has(entity) && transformAnimators.Get(entity).rest) {
-        EditComponent<Component::STransformAnimator>(
-            mComponents, entity, "Transform (rest pose)", false,
-            [](Component::STransformAnimator& animator) {
-                return EditTransform(*animator.rest);
-            });
-    } else {
-        EditComponent<Component::SLocalTransform>(
-            mComponents, entity, "Transform", false, EditTransform);
-    }
-    const auto rest = transformAnimators.Has(entity)
-                          ? transformAnimators.Get(entity).rest
-                          : std::nullopt;
+    EditComponent<Component::SLocalTransform>(mComponents, entity, "Transform",
+                                              false, EditTransform);
     const auto clipNames = mTransformClips.GetNames();
-    if (EditComponent<Component::STransformAnimator>(
-            mComponents, entity, "Transform animator", true,
-            [&](Component::STransformAnimator& animator) {
-                return EditTransformAnimator(animator, mTransformClips,
-                                             clipNames);
-            }) &&
-        rest) {
-        mComponents.GetPool<Component::SLocalTransform>().Update(
-            entity,
-            [&rest](Component::SLocalTransform& local) { local = *rest; });
-    }
+    EditComponent<Component::STransformAnimator>(
+        mComponents, entity, "Transform animator", true,
+        [&](Component::STransformAnimator& animator) {
+            return EditTransformAnimator(animator, mTransformClips, clipNames);
+        });
     EditComponent<Component::SText>(
         mComponents, entity, "Text", true,
         [&fonts](Component::SText& text) { return EditText(text, fonts); });
@@ -771,26 +743,20 @@ void CEntityPanel::SetParent(Core::SEntity entity,
     const CStringId name = mEntities.GetName(entity);
     auto& hierarchies = mComponents.GetPool<Component::SHierarchy>();
     auto& worlds = mComponents.GetPool<Component::SWorldTransform>();
-    Component::SWorldTransform oldParentWorld{};
-    if (const auto oldParent = GetParent(entity);
-        oldParent && worlds.Has(*oldParent)) {
-        oldParentWorld = worlds.Get(*oldParent);
-    }
+    const auto worldOf = [&](std::optional<Core::SEntity> parent) {
+        return parent && worlds.Has(*parent) ? worlds.Get(*parent)
+                                             : Component::SWorldTransform{};
+    };
+    const auto oldParent = GetParent(entity);
+    const Component::SWorldTransform oldParentWorld = worldOf(oldParent);
+    const Component::SWorldTransform parentWorld = worldOf(newParent);
 
-    if (const auto oldParent = GetParent(entity);
-        oldParent && hierarchies.Has(*oldParent)) {
+    if (oldParent && hierarchies.Has(*oldParent)) {
         hierarchies.Update(*oldParent, [&](Component::SHierarchy& hierarchy) {
             std::erase(hierarchy.children, name);
         });
     }
-
-    const Component::SWorldTransform world =
-        worlds.Has(entity) ? worlds.Get(entity) : Component::SWorldTransform{};
-    Component::SWorldTransform parentWorld{};
     if (newParent) {
-        if (worlds.Has(*newParent)) {
-            parentWorld = worlds.Get(*newParent);
-        }
         if (!hierarchies.Has(*newParent)) {
             hierarchies.Create(*newParent);
         }
@@ -806,6 +772,12 @@ void CEntityPanel::SetParent(Core::SEntity entity,
             newParent ? mEntities.GetName(*newParent) : CStringId{};
     });
 
+    auto& locals = mComponents.GetPool<Component::SLocalTransform>();
+    if (!locals.Has(entity)) {
+        return;
+    }
+    const auto placed =
+        Core::ComposeTransform(oldParentWorld, locals.Get(entity));
     const glm::quat inverseRotation = glm::inverse(parentWorld.rotation);
     glm::vec3 parentScale = parentWorld.scale;
     for (int axis = 0; axis < 3; ++axis) {
@@ -813,35 +785,12 @@ void CEntityPanel::SetParent(Core::SEntity entity,
             parentScale[axis] = 1e-6f;
         }
     }
-    auto& locals = mComponents.GetPool<Component::SLocalTransform>();
-    if (!locals.Has(entity)) {
-        return;
-    }
-    const auto toLocal = [&](const Component::SWorldTransform& transform) {
-        Component::SLocalTransform local;
-        local.position = inverseRotation *
-                         (transform.position - parentWorld.position) /
-                         parentScale;
-        local.rotation = inverseRotation * transform.rotation;
-        local.scale = transform.scale / parentScale;
-        return local;
-    };
     locals.Update(entity, [&](Component::SLocalTransform& local) {
-        local = toLocal(world);
+        local.position = inverseRotation *
+                         (placed.position - parentWorld.position) / parentScale;
+        local.rotation = inverseRotation * placed.rotation;
+        local.scale = placed.scale / parentScale;
     });
-    auto& transformAnimators =
-        mComponents.GetPool<Component::STransformAnimator>();
-    if (transformAnimators.Has(entity) && transformAnimators.Get(entity).rest) {
-        transformAnimators.Update(
-            entity, [&](Component::STransformAnimator& animator) {
-                animator.rest = toLocal(
-                    Core::ComposeTransform(oldParentWorld, *animator.rest));
-            });
-    }
-    if (worlds.Has(entity)) {
-        worlds.Update(
-            entity, [&](Component::SWorldTransform& value) { value = world; });
-    }
 }
 
 void CEntityPanel::Rename(Core::SEntity entity, const std::string& name) {

@@ -17,7 +17,7 @@ struct STransformAnimator {
     bool playing{true};
     bool finished{false};
     float time{0.0f};
-    std::optional<SLocalTransform> rest;
+    SLocalTransform offset;
 };
 
 static ComponentRegistrar RegisterTransformAnimator(

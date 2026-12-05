@@ -235,28 +235,25 @@ float GetSampleTime(EPlayback playback, float time, float duration) {
     return std::clamp(time, 0.0f, duration);
 }
 
-Component::SLocalTransform ApplyClip(const STransformClip& clip,
-                                     const Component::SLocalTransform& rest,
-                                     float time) {
-    Component::SLocalTransform result = rest;
+Component::SLocalTransform SampleOffset(const STransformClip& clip,
+                                        float time) {
+    Component::SLocalTransform offset;
     const auto& tracks = clip.tracks;
     if (const auto position = Sample(tracks.position, time)) {
-        result.position = clip.relative ? rest.position + *position : *position;
+        offset.position = *position;
     }
     if (const auto angle = Sample(tracks.rotation, time)) {
-        const glm::quat twist =
+        offset.rotation =
             glm::angleAxis(glm::radians(*angle), glm::vec3{0.0f, 0.0f, 1.0f});
-        result.rotation = clip.relative ? rest.rotation * twist : twist;
     }
     if (const auto scale = Sample(tracks.scale, time)) {
-        result.scale = clip.relative ? rest.scale * *scale : *scale;
+        offset.scale = *scale;
     }
-    return result;
+    return offset;
 }
 
 STransformClip ParseTransformClip(const nlohmann::json& json) {
     STransformClip clip;
-    clip.relative = json.value("relative", true);
     clip.tracks.position =
         ParseTrack<glm::vec3>(json, "position", [](const nlohmann::json& v) {
             return ParseVector(v, 0.0f);
@@ -276,7 +273,7 @@ nlohmann::json SerializeTransformClip(const STransformClip& clip) {
     const auto vector = [](const glm::vec3& v) {
         return nlohmann::json{v.x, v.y, v.z};
     };
-    nlohmann::json data = {{"relative", clip.relative}};
+    nlohmann::json data = nlohmann::json::object();
     const auto& tracks = clip.tracks;
     if (!tracks.position.keys.empty()) {
         data["position"] = SerializeTrack(tracks.position, vector);

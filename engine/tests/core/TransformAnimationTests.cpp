@@ -3,8 +3,10 @@
 
 #include "engine/component/ComponentManager2.h"
 #include "engine/component/TransformAnimatorComponent.h"
+#include "engine/core/EntityManager.h"
 #include "engine/core/TransformAnimation.h"
 #include "engine/core/TransformAnimatorSystem.h"
+#include "engine/core/TransformSystem.h"
 
 namespace {
 
@@ -82,27 +84,15 @@ TEST(TransformAnimationTests, PlaybackModesMapTime) {
     EXPECT_FLOAT_EQ(Core::GetSampleTime(EPlayback::PingPong, 2.5f, 2.0f), 1.5f);
 }
 
-TEST(TransformAnimationTests, RelativeAddsToRestAndAbsoluteReplaces) {
+TEST(TransformAnimationTests, SampleOffsetLeavesMissingTracksAtIdentity) {
     Core::STransformClip clip;
     clip.tracks.position = TwoKeys();
     clip.tracks.rotation = Track({{0.0f, 0.0f}, {2.0f, 90.0f}});
-    clip.tracks.scale = {{{0.0f, glm::vec3{2.0f}}}};
-    Component::SLocalTransform rest;
-    rest.position = {10.0f, 20.0f, 3.0f};
-    rest.scale = {3.0f, 3.0f, 1.0f};
 
-    const auto relative = Core::ApplyClip(clip, rest, 2.0f);
-    EXPECT_EQ(relative.position, glm::vec3(110.0f, 20.0f, 3.0f));
-    EXPECT_EQ(relative.scale, glm::vec3(6.0f, 6.0f, 2.0f));
-    EXPECT_NEAR(glm::degrees(glm::roll(relative.rotation)), 90.0f, 1e-3f);
-
-    clip.relative = false;
-    const auto absolute = Core::ApplyClip(clip, rest, 2.0f);
-    EXPECT_EQ(absolute.position, glm::vec3(100.0f, 0.0f, 0.0f));
-    EXPECT_EQ(absolute.scale, glm::vec3(2.0f));
-
-    clip.tracks.scale.keys.clear();
-    EXPECT_EQ(Core::ApplyClip(clip, rest, 1.0f).scale, rest.scale);
+    const auto offset = Core::SampleOffset(clip, 2.0f);
+    EXPECT_EQ(offset.position, glm::vec3(100.0f, 0.0f, 0.0f));
+    EXPECT_NEAR(glm::degrees(glm::roll(offset.rotation)), 90.0f, 1e-3f);
+    EXPECT_EQ(offset.scale, glm::vec3(1.0f));
 }
 
 TEST(TransformAnimationTests, OnceFinishesAndPingPongWraps) {
@@ -120,48 +110,51 @@ TEST(TransformAnimationTests, OnceFinishesAndPingPongWraps) {
     EXPECT_TRUE(pingPong.playing);
 }
 
-TEST(TransformAnimationTests, SystemCapturesRestAndWritesLocal) {
+TEST(TransformAnimationTests, OffsetIsAppliedOnTopOfLocalTransform) {
     Component::CManager components;
-    const Core::SEntity entity{0, 0};
-    components.GetPool<Component::SLocalTransform>().Create(entity).position = {
-        50.0f, 0.0f, 0.0f};
+    Core::CEntityManager entities{components};
+    const auto entity = entities.Create(CStringId{"Heart"});
+    auto& local =
+        components.GetPool<Component::SLocalTransform>().Create(entity);
+    local.position = {50.0f, 0.0f, 0.0f};
+    local.scale = {2.0f, 2.0f, 1.0f};
+    components.GetPool<Component::SWorldTransform>().Create(entity);
     auto& animator =
         components.GetPool<Component::STransformAnimator>().Create(entity);
     animator.inlineClip.tracks.position = TwoKeys();
+    animator.inlineClip.tracks.scale = {{{0.0f, glm::vec3{1.5f}}}};
 
     const Core::CTransformClipLibrary clips;
-    Core::UpdateTransformAnimations(components, clips, 1.0f);
-    Core::UpdateTransformAnimations(components, clips, 0.5f);
+    Core::UpdateTransformAnimations(components, clips, 1.5f);
+    Core::UpdateWorldTransforms(entities, components);
 
-    const auto& local =
-        components.GetPool<Component::SLocalTransform>().Get(entity);
-    const auto& after =
-        components.GetPool<Component::STransformAnimator>().Get(entity);
-    ASSERT_TRUE(after.rest);
-    EXPECT_EQ(after.rest->position, glm::vec3(50.0f, 0.0f, 0.0f));
-    EXPECT_EQ(local.position, glm::vec3(125.0f, 0.0f, 0.0f));
+    EXPECT_EQ(
+        components.GetPool<Component::SLocalTransform>().Get(entity).position,
+        glm::vec3(50.0f, 0.0f, 0.0f));
+    const auto& world =
+        components.GetPool<Component::SWorldTransform>().Get(entity);
+    EXPECT_EQ(world.position, glm::vec3(125.0f, 0.0f, 0.0f));
+    EXPECT_EQ(world.scale, glm::vec3(3.0f, 3.0f, 1.5f));
 }
 
-TEST(TransformAnimationTests, SharedClipIsUsedAndMissingClipRestsInPlace) {
+TEST(TransformAnimationTests, SharedClipIsUsedAndMissingClipHasNoOffset) {
     Core::CTransformClipLibrary clips;
     Core::STransformClip shared;
     shared.tracks.position = TwoKeys();
     clips.Add(CStringId{"slide"}, shared);
 
     Component::CManager components;
-    auto& locals = components.GetPool<Component::SLocalTransform>();
     auto& animators = components.GetPool<Component::STransformAnimator>();
     const Core::SEntity sliding{0, 0};
     const Core::SEntity missing{1, 0};
-    locals.Create(sliding);
-    locals.Create(missing).position = {7.0f, 0.0f, 0.0f};
     animators.Create(sliding).clip = CStringId{"slide"};
     animators.Create(missing).clip = CStringId{"nothing"};
 
     Core::UpdateTransformAnimations(components, clips, 1.0f);
 
-    EXPECT_EQ(locals.Get(sliding).position, glm::vec3(50.0f, 0.0f, 0.0f));
-    EXPECT_EQ(locals.Get(missing).position, glm::vec3(7.0f, 0.0f, 0.0f));
+    EXPECT_EQ(animators.Get(sliding).offset.position,
+              glm::vec3(50.0f, 0.0f, 0.0f));
+    EXPECT_EQ(animators.Get(missing).offset.position, glm::vec3(0.0f));
 }
 
 TEST(TransformAnimationTests, ParsesComponentFromJson) {
@@ -169,7 +162,7 @@ TEST(TransformAnimationTests, ParsesComponentFromJson) {
     const Core::SEntity entity{0, 0};
     ComponentRegistry::Apply("TransformAnimator", components, entity,
                              nlohmann::json::parse(R"({
-        "playback": "pingPong", "relative": false, "clip": "bob",
+        "playback": "pingPong", "clip": "bob",
         "position": {"curve": "smooth", "keys": [
             {"time": 1, "value": [5, 6], "ease": "inOut"},
             {"time": 0, "value": [1, 2, 3]}]},
@@ -182,7 +175,6 @@ TEST(TransformAnimationTests, ParsesComponentFromJson) {
     const auto& clip = animator.inlineClip;
     EXPECT_EQ(animator.clip, CStringId{"bob"});
     EXPECT_EQ(animator.playback, EPlayback::PingPong);
-    EXPECT_FALSE(clip.relative);
     EXPECT_EQ(clip.tracks.position.curve, ECurve::Smooth);
     ASSERT_EQ(clip.tracks.position.keys.size(), 2u);
     EXPECT_EQ(clip.tracks.position.keys[0].value, glm::vec3(1, 2, 3));
@@ -195,7 +187,6 @@ TEST(TransformAnimationTests, ParsesComponentFromJson) {
 
 TEST(TransformAnimationTests, ClipSurvivesSerializeRoundTrip) {
     Core::STransformClip clip;
-    clip.relative = false;
     clip.tracks.position = TwoKeys(EEase::Out);
     clip.tracks.position.curve = ECurve::Smooth;
     clip.tracks.rotation = Track({{0.5f, 30.0f, EEase::Step}});
@@ -203,7 +194,6 @@ TEST(TransformAnimationTests, ClipSurvivesSerializeRoundTrip) {
     const auto parsed =
         Core::ParseTransformClip(Core::SerializeTransformClip(clip));
 
-    EXPECT_FALSE(parsed.relative);
     EXPECT_EQ(parsed.tracks.position.curve, ECurve::Smooth);
     ASSERT_EQ(parsed.tracks.position.keys.size(), 2u);
     EXPECT_EQ(parsed.tracks.position.keys[0].ease, EEase::Out);

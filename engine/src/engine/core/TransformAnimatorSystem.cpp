@@ -40,30 +40,21 @@ void UpdateTransformAnimations(Component::CManager& components,
                                const CTransformClipLibrary& clips,
                                float deltaTime) {
     auto& animators = components.GetPool<Component::STransformAnimator>();
-    auto& locals = components.GetPool<Component::SLocalTransform>();
     for (std::size_t index = 0; index < animators.Size(); ++index) {
-        const SEntity entity = animators.GetEntity(index);
-        if (!locals.Has(entity)) {
-            continue;
-        }
-        Component::SLocalTransform result;
-        animators.Update(entity, [&](Component::STransformAnimator& animator) {
-            if (!animator.rest) {
-                animator.rest = locals.Get(entity);
-            }
-            const STransformClip* clip = ResolveClip(animator, clips);
-            if (!clip) {
-                result = *animator.rest;
-                return;
-            }
-            const float duration = GetDuration(clip->tracks);
-            AdvanceTransformAnimator(animator, duration, deltaTime);
-            const float time =
-                GetSampleTime(animator.playback, animator.time, duration);
-            result = ApplyClip(*clip, *animator.rest, time);
-        });
-        locals.Update(
-            entity, [&](Component::SLocalTransform& local) { local = result; });
+        animators.Update(
+            animators.GetEntity(index),
+            [&](Component::STransformAnimator& animator) {
+                const STransformClip* clip = ResolveClip(animator, clips);
+                if (!clip) {
+                    animator.offset = {};
+                    return;
+                }
+                const float duration = GetDuration(clip->tracks);
+                AdvanceTransformAnimator(animator, duration, deltaTime);
+                animator.offset =
+                    SampleOffset(*clip, GetSampleTime(animator.playback,
+                                                      animator.time, duration));
+            });
     }
 }
 

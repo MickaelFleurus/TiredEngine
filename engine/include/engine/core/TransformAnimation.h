@@ -38,7 +38,6 @@ struct STransformTracks {
 
 struct STransformClip {
     STransformTracks tracks;
-    bool relative{true};
 };
 
 float ApplyEase(EEase ease, float t);
@@ -55,9 +54,7 @@ std::optional<float> Sample(const STrack<float>& track, float time);
 float GetDuration(const STransformTracks& tracks);
 float GetSampleTime(EPlayback playback, float time, float duration);
 
-Component::SLocalTransform ApplyClip(const STransformClip& clip,
-                                     const Component::SLocalTransform& rest,
-                                     float time);
+Component::SLocalTransform SampleOffset(const STransformClip& clip, float time);
 
 STransformClip ParseTransformClip(const nlohmann::json& json);
 nlohmann::json SerializeTransformClip(const STransformClip& clip);
