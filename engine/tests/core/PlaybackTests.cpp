@@ -71,3 +71,79 @@ TEST(PlaybackTests, SettingsRoundTripThroughJson) {
 }
 
 } // namespace
+
+namespace {
+
+std::vector<CStringId> Collect(Core::EPlayback mode, float from, float to,
+                               std::vector<Core::SClipEvent> clipEvents,
+                               float duration = 1.0f) {
+    std::vector<Core::SAnimationEvent> events;
+    Core::CollectEvents({3, 0}, mode, duration, {from, to}, clipEvents, events);
+    std::vector<CStringId> names;
+    for (const auto& event : events) {
+        EXPECT_EQ(event.entity.id, 3u);
+        names.push_back(event.name);
+    }
+    return names;
+}
+
+const CStringId kHit{"hit"};
+const CStringId kStart{"start"};
+
+std::vector<CStringId> Names(std::initializer_list<const char*> names) {
+    std::vector<CStringId> ids;
+    for (const char* name : names) {
+        ids.emplace_back(name);
+    }
+    return ids;
+}
+
+TEST(AnimationEventTests, FiresEventsCrossedThisStep) {
+    EXPECT_EQ(Collect(EPlayback::Loop, 0.1f, 0.3f, {{0.25f, kHit}}),
+              Names({"hit"}));
+    EXPECT_EQ(Collect(EPlayback::Loop, 0.25f, 0.3f, {{0.25f, kHit}}),
+              Names({}));
+    EXPECT_EQ(Collect(EPlayback::Loop, 0.4f, 0.4f, {{0.25f, kHit}}), Names({}));
+}
+
+TEST(AnimationEventTests, EventAtStartFiresWhenPlaybackStarts) {
+    EXPECT_EQ(Collect(EPlayback::Loop, 0.0f, 0.1f, {{0.0f, kStart}}),
+              Names({"start"}));
+}
+
+TEST(AnimationEventTests, LoopFiresLoopedThenRestartEvents) {
+    EXPECT_EQ(
+        Collect(EPlayback::Loop, 0.9f, 1.3f, {{0.0f, kStart}, {0.25f, kHit}}),
+        Names({"looped", "start", "hit"}));
+}
+
+TEST(AnimationEventTests, LongStepCoversEveryLoop) {
+    EXPECT_EQ(Collect(EPlayback::Loop, 0.5f, 2.6f, {{0.25f, kHit}}),
+              Names({"looped", "hit", "looped", "hit"}));
+}
+
+TEST(AnimationEventTests, PingPongFiresOnTheWayThereAndBack) {
+    EXPECT_EQ(Collect(EPlayback::PingPong, 0.2f, 1.9f, {{0.25f, kHit}}),
+              Names({"hit", "hit"}));
+    EXPECT_EQ(Collect(EPlayback::PingPong, 1.9f, 2.3f, {{0.25f, kHit}}),
+              Names({"looped", "hit"}));
+    EXPECT_EQ(Collect(EPlayback::PingPong, 0.9f, 1.1f, {{1.0f, kHit}}),
+              Names({"hit"}));
+}
+
+TEST(AnimationEventTests, OnceFiresEndEventThenFinished) {
+    EXPECT_EQ(Collect(EPlayback::Once, 0.8f, 1.2f, {{1.0f, kHit}}),
+              Names({"hit", "finished"}));
+    EXPECT_EQ(Collect(EPlayback::Once, 0.5f, -0.1f, {{0.25f, kHit}}),
+              Names({"hit", "finished"}));
+}
+
+TEST(AnimationEventTests, AdvanceReportsTheUnwrappedStep) {
+    auto playback = Make(EPlayback::Loop, 0.9f);
+    const auto step = Core::Advance(playback, 1.0f, 0.3f);
+    EXPECT_FLOAT_EQ(step.from, 0.9f);
+    EXPECT_FLOAT_EQ(step.to, 1.2f);
+    EXPECT_NEAR(playback.time, 0.2f, 1e-5f);
+}
+
+} // namespace

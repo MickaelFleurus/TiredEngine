@@ -108,6 +108,53 @@ bool EditTrack(const char* label, Core::STrack<T>& track, float time,
     return changed;
 }
 
+bool EditClipEvents(std::vector<Core::SClipEvent>& events, float time) {
+    const std::string header =
+        std::format("Events ({})###Events", events.size());
+    if (!ImGui::TreeNode(header.c_str())) {
+        return false;
+    }
+    bool changed = false;
+    std::optional<std::size_t> removed;
+    for (std::size_t i = 0; i < events.size(); ++i) {
+        auto& event = events[i];
+        ImGui::PushID(static_cast<int>(i));
+        ImGui::SetNextItemWidth(55.0f);
+        changed |= ImGui::DragFloat("##time", &event.time, 0.01f, 0.0f, 3600.0f,
+                                    "%.2fs");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(150.0f);
+        std::string name = event.name.GetName();
+        if (ImGui::InputTextWithHint("##name", "event name", &name)) {
+            event.name = CStringId{name};
+            changed = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("x")) {
+            removed = i;
+        }
+        ImGui::PopID();
+    }
+    if (removed) {
+        events.erase(events.begin() + static_cast<std::ptrdiff_t>(*removed));
+        changed = true;
+    }
+    const std::string add =
+        std::format("Add event at {:.2f}s###AddEvent", time);
+    if (ImGui::SmallButton(add.c_str())) {
+        events.push_back({time, CStringId{"event"}});
+        changed = true;
+    }
+    ImGui::SetItemTooltip("Besides these, every animation reports \"looped\" "
+                          "when a loop restarts and \"finished\" when a "
+                          "once clip ends");
+    if (changed) {
+        std::ranges::stable_sort(events, {}, &Core::SClipEvent::time);
+    }
+    ImGui::TreePop();
+    return changed;
+}
+
 bool EditClip(Core::STransformClip& clip, float time) {
     auto& tracks = clip.tracks;
     bool changed = EditTrack<glm::vec3>("Position", tracks.position, time,
@@ -124,6 +171,7 @@ bool EditClip(Core::STransformClip& clip, float time) {
         "Scale", tracks.scale, time, glm::vec3{1.0f}, [](glm::vec3& value) {
             return ImGui::DragFloat3("##value", &value.x, 0.01f);
         });
+    changed |= EditClipEvents(clip.events, time);
     return changed;
 }
 

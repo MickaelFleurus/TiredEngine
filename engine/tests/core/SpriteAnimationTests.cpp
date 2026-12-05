@@ -29,7 +29,8 @@ TEST(SpriteAnimationTests, ParsesClipsWithAtlasPrefix) {
     const auto json = nlohmann::json::parse(R"({
         "atlas": "hero",
         "clips": {
-            "walk": { "frames": ["walk_0", "walk_1", "walk_2"], "fps": 12 },
+            "walk": { "frames": ["walk_0", "walk_1", "walk_2"], "fps": 12,
+                      "events": [{ "frame": 2, "name": "step" }] },
             "hit": { "frames": ["hit_0"], "fps": 5 }
         }
     })");
@@ -40,6 +41,8 @@ TEST(SpriteAnimationTests, ParsesClipsWithAtlasPrefix) {
     ASSERT_EQ(walk.frames.size(), 3u);
     EXPECT_EQ(walk.frames[2].id, 2u);
     EXPECT_FLOAT_EQ(walk.frameDuration, 1.0f / 12.0f);
+    ASSERT_EQ(walk.events.size(), 1u);
+    EXPECT_FLOAT_EQ(walk.events[0].time, 2.0f / 12.0f);
 }
 
 TEST(SpriteAnimationTests, SkipsMissingFramesAndEmptyClips) {
@@ -155,7 +158,8 @@ TEST(SpriteAnimationTests, SystemUsesLibraryAndClearsUnknownClips) {
     missing.clip = CStringId{"jump"};
     missing.current = Core::SSpriteRendering{};
 
-    Core::UpdateSpriteAnimations(components, library, 0.15f);
+    std::vector<Core::SAnimationEvent> events;
+    Core::UpdateSpriteAnimations(components, library, 0.15f, events);
 
     ASSERT_TRUE(pool.Get(walking).current);
     EXPECT_EQ(pool.Get(walking).current->id, 1u);

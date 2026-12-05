@@ -102,24 +102,87 @@ nlohmann::json SerializeTrack(const Core::STrack<T>& track, Write write) {
 
 namespace Core {
 
-void Advance(SPlayback& playback, float duration, float deltaTime) {
+SStep Advance(SPlayback& playback, float duration, float deltaTime) {
+    SStep step{playback.time, playback.time};
     if (!playback.playing || duration <= 0.0f) {
-        return;
+        return step;
     }
     playback.time += deltaTime * playback.speed;
+    step.to = playback.time;
     if (playback.mode == EPlayback::Once) {
         if (playback.time >= duration || playback.time <= 0.0f) {
             playback.time = std::clamp(playback.time, 0.0f, duration);
             playback.playing = false;
             playback.finished = true;
         }
-        return;
+        return step;
     }
     const float period =
         playback.mode == EPlayback::PingPong ? 2.0f * duration : duration;
     playback.time = std::fmod(playback.time, period);
     if (playback.time < 0.0f) {
         playback.time += period;
+    }
+    return step;
+}
+
+void CollectEvents(SEntity entity, EPlayback mode, float duration, SStep step,
+                   std::span<const SClipEvent> clipEvents,
+                   std::vector<SAnimationEvent>& events) {
+    if (step.from == step.to || duration <= 0.0f) {
+        return;
+    }
+    const bool forward = step.to > step.from;
+    const bool fromStart = forward && step.from == 0.0f;
+    const float low = std::min(step.from, step.to);
+    const float high = std::max(step.from, step.to);
+    const auto crossed = [&](float position, bool includeStart) {
+        if (includeStart && fromStart && position == 0.0f) {
+            return true;
+        }
+        return forward ? position > low && position <= high
+                       : position >= low && position < high;
+    };
+
+    const float period =
+        mode == EPlayback::PingPong ? 2.0f * duration : duration;
+    std::vector<std::pair<float, CStringId>> hits;
+    const auto add = [&](float base, CStringId name, bool includeStart) {
+        if (mode == EPlayback::Once) {
+            if (crossed(base, includeStart)) {
+                hits.emplace_back(base, name);
+            }
+            return;
+        }
+        const auto first = static_cast<long>(std::floor((low - base) / period));
+        const auto last = static_cast<long>(std::ceil((high - base) / period));
+        for (long cycle = first; cycle <= last; ++cycle) {
+            const float position = base + static_cast<float>(cycle) * period;
+            if (crossed(position, includeStart)) {
+                hits.emplace_back(position, name);
+            }
+        }
+    };
+
+    if (mode != EPlayback::Once) {
+        add(0.0f, kAnimationLooped, false);
+    }
+    for (const auto& event : clipEvents) {
+        add(event.time, event.name, true);
+        if (mode == EPlayback::PingPong && event.time > 0.0f &&
+            event.time < duration) {
+            add(period - event.time, event.name, false);
+        }
+    }
+    if (mode == EPlayback::Once) {
+        add(forward ? duration : 0.0f, kAnimationFinished, false);
+    }
+
+    std::ranges::stable_sort(hits, [forward](const auto& a, const auto& b) {
+        return forward ? a.first < b.first : a.first > b.first;
+    });
+    for (const auto& [position, name] : hits) {
+        events.push_back({entity, name});
     }
 }
 
@@ -186,6 +249,12 @@ SSpriteAnimation ParseSpriteAnimation(const nlohmann::json& json,
             LOG_ERROR("Animation clip '{}' has no usable frames", clipName);
             continue;
         }
+        for (const auto& event :
+             clipData.value("events", nlohmann::json::array())) {
+            clip.events.push_back(
+                {event.value("frame", 0.0f) * clip.frameDuration,
+                 CStringId{event.value("name", std::string{})}});
+        }
         animation.clips.emplace(CStringId{clipName}, std::move(clip));
     }
     return animation;
@@ -215,31 +284,35 @@ std::size_t GetFrameIndex(const SPlayback& playback,
                     clip.frames.size() - 1);
 }
 
-void AdvanceAnimator(Component::SSpriteAnimator& animator,
-                     const SAnimationClip& clip, float deltaTime) {
+SStep AdvanceAnimator(Component::SSpriteAnimator& animator,
+                      const SAnimationClip& clip, float deltaTime) {
     if (clip.frames.empty()) {
         animator.current.reset();
-        return;
+        return {};
     }
-    Advance(animator.playback, GetDuration(clip), deltaTime);
+    const SStep step = Advance(animator.playback, GetDuration(clip), deltaTime);
     animator.current = clip.frames[GetFrameIndex(animator.playback, clip)];
+    return step;
 }
 
 void UpdateSpriteAnimations(Component::CManager& components,
                             const CSpriteAnimationLibrary& animations,
-                            float deltaTime) {
+                            float deltaTime,
+                            std::vector<SAnimationEvent>& events) {
     auto& animators = components.GetPool<Component::SSpriteAnimator>();
     for (std::size_t index = 0; index < animators.Size(); ++index) {
-        animators.Update(animators.GetEntity(index),
-                         [&](Component::SSpriteAnimator& animator) {
-                             const auto* clip = FindClip(
-                                 animations, animator.animation, animator.clip);
-                             if (clip) {
-                                 AdvanceAnimator(animator, *clip, deltaTime);
-                             } else {
-                                 animator.current.reset();
-                             }
-                         });
+        const SEntity entity = animators.GetEntity(index);
+        animators.Update(entity, [&](Component::SSpriteAnimator& animator) {
+            const auto* clip =
+                FindClip(animations, animator.animation, animator.clip);
+            if (!clip) {
+                animator.current.reset();
+                return;
+            }
+            const SStep step = AdvanceAnimator(animator, *clip, deltaTime);
+            CollectEvents(entity, animator.playback.mode, GetDuration(*clip),
+                          step, clip->events, events);
+        });
     }
 }
 
@@ -330,9 +403,15 @@ STransformClip ParseTransformClip(const nlohmann::json& json) {
         ParseTrack<glm::vec3>(json, "scale", [](const nlohmann::json& v) {
             return ParseVector(v, 1.0f);
         });
+    for (const auto& event : json.value("events", nlohmann::json::array())) {
+        clip.events.push_back({event.value("time", 0.0f),
+                               CStringId{event.value("name", std::string{})}});
+    }
+    std::ranges::stable_sort(clip.events, {}, &SClipEvent::time);
     return clip;
 }
 
+#ifdef EDITOR_MODE
 nlohmann::json SerializeTransformClip(const STransformClip& clip) {
     const auto vector = [](const glm::vec3& v) {
         return nlohmann::json{v.x, v.y, v.z};
@@ -349,27 +428,34 @@ nlohmann::json SerializeTransformClip(const STransformClip& clip) {
     if (!tracks.scale.keys.empty()) {
         data["scale"] = SerializeTrack(tracks.scale, vector);
     }
+    for (const auto& event : clip.events) {
+        data["events"].push_back(
+            {{"time", event.time}, {"name", event.name.GetName()}});
+    }
     return data;
 }
+#endif
 
 void UpdateTransformAnimations(Component::CManager& components,
                                const CTransformClipLibrary& clips,
-                               float deltaTime) {
+                               float deltaTime,
+                               std::vector<SAnimationEvent>& events) {
     auto& animators = components.GetPool<Component::STransformAnimator>();
     for (std::size_t index = 0; index < animators.Size(); ++index) {
-        animators.Update(
-            animators.GetEntity(index),
-            [&](Component::STransformAnimator& animator) {
-                const STransformClip* clip = clips.Find(animator.clip);
-                if (!clip) {
-                    animator.offset = {};
-                    return;
-                }
-                const float duration = GetDuration(clip->tracks);
-                Advance(animator.playback, duration, deltaTime);
-                animator.offset = SampleOffset(
-                    *clip, GetSampleTime(animator.playback, duration));
-            });
+        const SEntity entity = animators.GetEntity(index);
+        animators.Update(entity, [&](Component::STransformAnimator& animator) {
+            const STransformClip* clip = clips.Find(animator.clip);
+            if (!clip) {
+                animator.offset = {};
+                return;
+            }
+            const float duration = GetDuration(clip->tracks);
+            const SStep step = Advance(animator.playback, duration, deltaTime);
+            animator.offset =
+                SampleOffset(*clip, GetSampleTime(animator.playback, duration));
+            CollectEvents(entity, animator.playback.mode, duration, step,
+                          clip->events, events);
+        });
     }
 }
 

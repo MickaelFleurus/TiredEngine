@@ -104,7 +104,8 @@ TEST(TransformAnimationTests, OffsetIsAppliedOnTopOfLocalTransform) {
     clip.tracks.scale = {{{0.0f, glm::vec3{1.5f}}}};
     Core::CTransformClipLibrary clips;
     clips.Add(CStringId{"slide"}, clip);
-    Core::UpdateTransformAnimations(components, clips, 1.5f);
+    std::vector<Core::SAnimationEvent> events;
+    Core::UpdateTransformAnimations(components, clips, 1.5f, events);
     Core::UpdateWorldTransforms(entities, components);
 
     EXPECT_EQ(
@@ -129,11 +130,36 @@ TEST(TransformAnimationTests, SharedClipIsUsedAndMissingClipHasNoOffset) {
     animators.Create(sliding).clip = CStringId{"slide"};
     animators.Create(missing).clip = CStringId{"nothing"};
 
-    Core::UpdateTransformAnimations(components, clips, 1.0f);
+    std::vector<Core::SAnimationEvent> events;
+    Core::UpdateTransformAnimations(components, clips, 1.0f, events);
 
     EXPECT_EQ(animators.Get(sliding).offset.position,
               glm::vec3(50.0f, 0.0f, 0.0f));
     EXPECT_EQ(animators.Get(missing).offset.position, glm::vec3(0.0f));
+}
+
+TEST(TransformAnimationTests, SystemReportsClipEventsWithTheirEntity) {
+    Core::CTransformClipLibrary clips;
+    Core::STransformClip clip;
+    clip.tracks.position = TwoKeys();
+    clip.events = {{0.5f, CStringId{"step"}}};
+    clips.Add(CStringId{"walk"}, clip);
+
+    Component::CManager components;
+    const Core::SEntity entity{4, 0};
+    auto& animator =
+        components.GetPool<Component::STransformAnimator>().Create(entity);
+    animator.clip = CStringId{"walk"};
+    animator.playback.mode = Core::EPlayback::Once;
+
+    std::vector<Core::SAnimationEvent> events;
+    Core::UpdateTransformAnimations(components, clips, 1.0f, events);
+    Core::UpdateTransformAnimations(components, clips, 1.5f, events);
+
+    ASSERT_EQ(events.size(), 2u);
+    EXPECT_EQ(events[0].entity, entity);
+    EXPECT_EQ(events[0].name, CStringId{"step"});
+    EXPECT_EQ(events[1].name, Core::kAnimationFinished);
 }
 
 TEST(TransformAnimationTests, ParsesComponentFromJson) {
@@ -155,9 +181,13 @@ TEST(TransformAnimationTests, ParsesClipFile) {
             {"time": 1, "value": [5, 6], "ease": "inOut"},
             {"time": 0, "value": [1, 2, 3]}]},
         "rotation": [{"time": 0, "value": 45}],
-        "scale": [{"time": 0, "value": [2, 2]}]
+        "scale": [{"time": 0, "value": [2, 2]}],
+        "events": [{"time": 0.8, "name": "late"}, {"time": 0.2, "name": "early"}]
     })"));
 
+    ASSERT_EQ(clip.events.size(), 2u);
+    EXPECT_EQ(clip.events[0].name, CStringId{"early"});
+    EXPECT_FLOAT_EQ(clip.events[1].time, 0.8f);
     EXPECT_EQ(clip.tracks.position.curve, ECurve::Smooth);
     ASSERT_EQ(clip.tracks.position.keys.size(), 2u);
     EXPECT_EQ(clip.tracks.position.keys[0].value, glm::vec3(1, 2, 3));
@@ -168,11 +198,13 @@ TEST(TransformAnimationTests, ParsesClipFile) {
     EXPECT_EQ(clip.tracks.scale.keys[0].value, glm::vec3(2, 2, 1));
 }
 
+#ifdef EDITOR_MODE
 TEST(TransformAnimationTests, ClipSurvivesSerializeRoundTrip) {
     Core::STransformClip clip;
     clip.tracks.position = TwoKeys(EEase::Out);
     clip.tracks.position.curve = ECurve::Smooth;
     clip.tracks.rotation = Track({{0.5f, 30.0f, EEase::Step}});
+    clip.events = {{0.5f, CStringId{"ping"}}};
 
     const auto parsed =
         Core::ParseTransformClip(Core::SerializeTransformClip(clip));
@@ -184,6 +216,9 @@ TEST(TransformAnimationTests, ClipSurvivesSerializeRoundTrip) {
     ASSERT_EQ(parsed.tracks.rotation.keys.size(), 1u);
     EXPECT_EQ(parsed.tracks.rotation.keys[0].ease, EEase::Step);
     EXPECT_TRUE(parsed.tracks.scale.keys.empty());
+    ASSERT_EQ(parsed.events.size(), 1u);
+    EXPECT_EQ(parsed.events[0].name, CStringId{"ping"});
 }
+#endif
 
 } // namespace

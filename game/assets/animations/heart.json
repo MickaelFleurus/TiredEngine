@@ -4,7 +4,8 @@
         "fill": {
             "frames": ["heart_0.png", "heart_1.png", "heart_2.png", "heart_3.png",
                        "heart_4.png", "heart_5.png", "heart_6.png", "heart_7.png"],
-            "fps": 8
+            "fps": 8,
+            "events": [{ "frame": 7, "name": "full" }]
         },
         "drain": {
             "frames": ["heart_7.png", "heart_6.png", "heart_5.png", "heart_4.png",

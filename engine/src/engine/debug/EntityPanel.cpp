@@ -49,13 +49,15 @@ CEntityPanel::CEntityPanel(Core::CEntityManager& entities,
                            const Renderer::CSpriteManager& sprites,
                            Core::CTransformClipLibrary& transformClips,
                            Font::CFontHandler& fonts,
-                           const Utils::CFileHandler& fileHandler)
+                           const Utils::CFileHandler& fileHandler,
+                           const std::vector<Core::SAnimationEvent>& events)
     : mEntities(entities)
     , mComponents(components)
     , mSprites(sprites)
     , mTransformClips(transformClips)
     , mFonts(fonts)
-    , mFileHandler(fileHandler) {
+    , mFileHandler(fileHandler)
+    , mAnimationEvents(events) {
 }
 
 std::vector<std::string> CEntityPanel::GetSpriteNames() const {
@@ -150,6 +152,7 @@ void CEntityPanel::Draw() {
                viewport->WorkPos.y + 230.0f),
         ImGuiCond_FirstUseEver, ImVec2(1.0f, 0.0f));
     ImGui::SetNextWindowSize(ImVec2(360.0f, 560.0f), ImGuiCond_FirstUseEver);
+    RecordEvents();
     if (ImGui::Begin(GetName(), &mVisible)) {
         DrawList();
         if (mSelected && mEntities.IsAlive(*mSelected)) {
@@ -226,9 +229,45 @@ void CEntityPanel::DrawInspector(Core::SEntity entity) {
         [&](Component::SSpriteAnimator& animator) {
             return EditAnimator(animator, library, animations);
         });
+    DrawEventLog(entity);
 
     ImGui::Separator();
     DrawAddComponent(entity, fonts, sprites);
+}
+
+void CEntityPanel::RecordEvents() {
+    if (mEventLogOwner != mSelected) {
+        mEventLog.clear();
+        mEventLogOwner = mSelected;
+    }
+    if (!mSelected) {
+        return;
+    }
+    for (const auto& event : mAnimationEvents) {
+        if (event.entity != *mSelected) {
+            continue;
+        }
+        mEventLog.push_front({ImGui::GetTime(), event.name.GetName()});
+        if (mEventLog.size() > 8) {
+            mEventLog.pop_back();
+        }
+    }
+}
+
+void CEntityPanel::DrawEventLog(Core::SEntity entity) {
+    const bool animated =
+        mComponents.GetPool<Component::SSpriteAnimator>().Has(entity) ||
+        mComponents.GetPool<Component::STransformAnimator>().Has(entity);
+    if (!animated || !ImGui::CollapsingHeader("Animation events")) {
+        return;
+    }
+    if (mEventLog.empty()) {
+        ImGui::TextDisabled("No events yet");
+    }
+    const double now = ImGui::GetTime();
+    for (const auto& [time, name] : mEventLog) {
+        ImGui::Text("%-12s %.1fs ago", name.c_str(), now - time);
+    }
 }
 
 void CEntityPanel::DrawAddComponent(Core::SEntity entity,

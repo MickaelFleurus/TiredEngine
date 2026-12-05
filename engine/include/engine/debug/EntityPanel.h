@@ -1,9 +1,11 @@
 #pragma once
 
+#include <deque>
 #include <optional>
 #include <span>
 #include <string>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "engine/core/Animation.h"
@@ -39,7 +41,8 @@ public:
                  const Renderer::CSpriteManager& sprites,
                  Core::CTransformClipLibrary& transformClips,
                  Font::CFontHandler& fonts,
-                 const Utils::CFileHandler& fileHandler);
+                 const Utils::CFileHandler& fileHandler,
+                 const std::vector<Core::SAnimationEvent>& events);
 
     const char* GetName() const override {
         return "Entities";
@@ -54,6 +57,8 @@ private:
     void DrawParent(Core::SEntity entity);
     void DrawInspector(Core::SEntity entity);
     void DrawTransformAnimator(Core::SEntity entity);
+    void RecordEvents();
+    void DrawEventLog(Core::SEntity entity);
     void SaveClip(CStringId name);
     void DrawName(Core::SEntity entity);
     void DrawDelete(Core::SEntity entity);
@@ -77,6 +82,9 @@ private:
     Core::CTransformClipLibrary& mTransformClips;
     Font::CFontHandler& mFonts;
     const Utils::CFileHandler& mFileHandler;
+    const std::vector<Core::SAnimationEvent>& mAnimationEvents;
+    std::deque<std::pair<double, std::string>> mEventLog;
+    std::optional<Core::SEntity> mEventLogOwner;
     std::optional<Core::SEntity> mSelected;
     std::string mFilter;
     std::string mNewClipName;

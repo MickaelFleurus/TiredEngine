@@ -3,12 +3,12 @@
 #include <chrono>
 
 #include "engine/component/ComponentManager2.h"
+#include "engine/core/Animation.h"
 #include "engine/core/CameraManager.h"
 #include "engine/core/EntityManager.h"
 #include "engine/core/Inputs.h"
 #include "engine/core/MeshFactory.h"
 #include "engine/core/MeshManager.h"
-#include "engine/core/Animation.h"
 #include "engine/font/FontHandler.h"
 #include "engine/input/InputHandler.h"
 #include "engine/material/MaterialFactory.h"
@@ -54,6 +54,10 @@ public:
 
     virtual void GameLoop(float deltaTime) = 0;
 
+    const std::vector<SAnimationEvent>& GetAnimationEvents() const {
+        return mAnimationEvents;
+    }
+
 protected:
     Thread::CPool mThreadPool;
     Vulkan::SContext& mContext;
@@ -68,6 +72,7 @@ protected:
     Renderer::CTextureManager mTextureManager;
     Renderer::CSpriteManager mSpriteManager;
     Core::CTransformClipLibrary mTransformClips;
+    std::vector<SAnimationEvent> mAnimationEvents;
 
     Font::CFontHandler mFontHandler;
     Component::CManager mComponentManager;
