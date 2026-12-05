@@ -146,11 +146,17 @@ void CollectEvents(SEntity entity, EPlayback mode, float duration, SStep step,
 
     const float period =
         mode == EPlayback::PingPong ? 2.0f * duration : duration;
-    std::vector<std::pair<float, CStringId>> hits;
-    const auto add = [&](float base, CStringId name, bool includeStart) {
+    struct SHit {
+        float position;
+        CStringId name;
+        const nlohmann::json* data;
+    };
+    std::vector<SHit> hits;
+    const auto add = [&](float base, CStringId name, const nlohmann::json* data,
+                         bool includeStart) {
         if (mode == EPlayback::Once) {
             if (crossed(base, includeStart)) {
-                hits.emplace_back(base, name);
+                hits.push_back({base, name, data});
             }
             return;
         }
@@ -159,30 +165,31 @@ void CollectEvents(SEntity entity, EPlayback mode, float duration, SStep step,
         for (long cycle = first; cycle <= last; ++cycle) {
             const float position = base + static_cast<float>(cycle) * period;
             if (crossed(position, includeStart)) {
-                hits.emplace_back(position, name);
+                hits.push_back({position, name, data});
             }
         }
     };
 
     if (mode != EPlayback::Once) {
-        add(0.0f, kAnimationLooped, false);
+        add(0.0f, kAnimationLooped, nullptr, false);
     }
     for (const auto& event : clipEvents) {
-        add(event.time, event.name, true);
+        add(event.time, event.name, &event.data, true);
         if (mode == EPlayback::PingPong && event.time > 0.0f &&
             event.time < duration) {
-            add(period - event.time, event.name, false);
+            add(period - event.time, event.name, &event.data, false);
         }
     }
     if (mode == EPlayback::Once) {
-        add(forward ? duration : 0.0f, kAnimationFinished, false);
+        add(forward ? duration : 0.0f, kAnimationFinished, nullptr, false);
     }
 
-    std::ranges::stable_sort(hits, [forward](const auto& a, const auto& b) {
-        return forward ? a.first < b.first : a.first > b.first;
+    std::ranges::stable_sort(hits, [forward](const SHit& a, const SHit& b) {
+        return forward ? a.position < b.position : a.position > b.position;
     });
-    for (const auto& [position, name] : hits) {
-        events.push_back({entity, name});
+    for (const auto& hit : hits) {
+        events.push_back(
+            {entity, hit.name, hit.data ? *hit.data : nlohmann::json{}});
     }
 }
 
@@ -253,7 +260,8 @@ SSpriteAnimation ParseSpriteAnimation(const nlohmann::json& json,
              clipData.value("events", nlohmann::json::array())) {
             clip.events.push_back(
                 {event.value("frame", 0.0f) * clip.frameDuration,
-                 CStringId{event.value("name", std::string{})}});
+                 CStringId{event.value("name", std::string{})},
+                 event.value("data", nlohmann::json{})});
         }
         animation.clips.emplace(CStringId{clipName}, std::move(clip));
     }
@@ -405,7 +413,8 @@ STransformClip ParseTransformClip(const nlohmann::json& json) {
         });
     for (const auto& event : json.value("events", nlohmann::json::array())) {
         clip.events.push_back({event.value("time", 0.0f),
-                               CStringId{event.value("name", std::string{})}});
+                               CStringId{event.value("name", std::string{})},
+                               event.value("data", nlohmann::json{})});
     }
     std::ranges::stable_sort(clip.events, {}, &SClipEvent::time);
     return clip;
@@ -429,8 +438,12 @@ nlohmann::json SerializeTransformClip(const STransformClip& clip) {
         data["scale"] = SerializeTrack(tracks.scale, vector);
     }
     for (const auto& event : clip.events) {
-        data["events"].push_back(
-            {{"time", event.time}, {"name", event.name.GetName()}});
+        nlohmann::json entry = {{"time", event.time},
+                                {"name", event.name.GetName()}};
+        if (!event.data.is_null()) {
+            entry["data"] = event.data;
+        }
+        data["events"].push_back(std::move(entry));
     }
     return data;
 }

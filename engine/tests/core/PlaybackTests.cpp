@@ -138,6 +138,19 @@ TEST(AnimationEventTests, OnceFiresEndEventThenFinished) {
               Names({"hit", "finished"}));
 }
 
+TEST(AnimationEventTests, EventsCarryTheirData) {
+    std::vector<Core::SAnimationEvent> events;
+    const std::vector<Core::SClipEvent> clipEvents{
+        {0.25f, kHit, nlohmann::json{{"damage", 3}}}};
+    Core::CollectEvents({1, 0}, EPlayback::Loop, 1.0f, {0.9f, 1.3f}, clipEvents,
+                        events);
+
+    ASSERT_EQ(events.size(), 2u);
+    EXPECT_EQ(events[0].name, Core::kAnimationLooped);
+    EXPECT_TRUE(events[0].data.is_null());
+    EXPECT_EQ(events[1].data.value("damage", 0), 3);
+}
+
 TEST(AnimationEventTests, AdvanceReportsTheUnwrappedStep) {
     auto playback = Make(EPlayback::Loop, 0.9f);
     const auto step = Core::Advance(playback, 1.0f, 0.3f);

@@ -45,11 +45,13 @@ std::string EnumName(Enum value) {
 struct SClipEvent {
     float time{0.0f};
     CStringId name;
+    nlohmann::json data;
 };
 
 struct SAnimationEvent {
     SEntity entity;
     CStringId name;
+    nlohmann::json data;
 };
 
 inline const CStringId kAnimationLooped{"looped"};

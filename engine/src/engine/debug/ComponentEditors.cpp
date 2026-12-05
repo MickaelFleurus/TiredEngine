@@ -108,6 +108,21 @@ bool EditTrack(const char* label, Core::STrack<T>& track, float time,
     return changed;
 }
 
+std::optional<nlohmann::json> ParseEventData(const std::string& text) {
+    if (text.empty()) {
+        return nlohmann::json{};
+    }
+    auto parsed = nlohmann::json::parse(text, nullptr, false);
+    if (!parsed.is_discarded()) {
+        return parsed;
+    }
+    constexpr std::string_view kJsonStart = "{[\"-0123456789";
+    if (kJsonStart.find(text.front()) != std::string_view::npos) {
+        return std::nullopt;
+    }
+    return nlohmann::json(text);
+}
+
 bool EditClipEvents(std::vector<Core::SClipEvent>& events, float time) {
     const std::string header =
         std::format("Events ({})###Events", events.size());
@@ -123,12 +138,24 @@ bool EditClipEvents(std::vector<Core::SClipEvent>& events, float time) {
         changed |= ImGui::DragFloat("##time", &event.time, 0.01f, 0.0f, 3600.0f,
                                     "%.2fs");
         ImGui::SameLine();
-        ImGui::SetNextItemWidth(150.0f);
+        ImGui::SetNextItemWidth(90.0f);
         std::string name = event.name.GetName();
         if (ImGui::InputTextWithHint("##name", "event name", &name)) {
             event.name = CStringId{name};
             changed = true;
         }
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(-ImGui::GetFrameHeightWithSpacing());
+        std::string data = event.data.is_null() ? "" : event.data.dump();
+        if (ImGui::InputTextWithHint("##data", "data", &data)) {
+            if (const auto parsed = ParseEventData(data)) {
+                event.data = *parsed;
+                changed = true;
+            }
+        }
+        ImGui::SetItemTooltip("Optional value sent with the event: a number, "
+                              "a word, or any JSON such as {\"sound\": "
+                              "\"boing\"}");
         ImGui::SameLine();
         if (ImGui::SmallButton("x")) {
             removed = i;

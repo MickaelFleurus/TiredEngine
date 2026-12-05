@@ -8,6 +8,6 @@
         { "time": 0.6, "value": [1.15, 1.15] }
     ],
     "events": [
-        { "time": 0.6, "name": "top" }
+        { "time": 0.6, "name": "top", "data": { "sound": "boing" } }
     ]
 }

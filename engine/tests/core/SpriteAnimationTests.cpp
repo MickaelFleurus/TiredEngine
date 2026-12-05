@@ -30,7 +30,7 @@ TEST(SpriteAnimationTests, ParsesClipsWithAtlasPrefix) {
         "atlas": "hero",
         "clips": {
             "walk": { "frames": ["walk_0", "walk_1", "walk_2"], "fps": 12,
-                      "events": [{ "frame": 2, "name": "step" }] },
+                      "events": [{ "frame": 2, "name": "step", "data": "left" }] },
             "hit": { "frames": ["hit_0"], "fps": 5 }
         }
     })");
@@ -43,6 +43,7 @@ TEST(SpriteAnimationTests, ParsesClipsWithAtlasPrefix) {
     EXPECT_FLOAT_EQ(walk.frameDuration, 1.0f / 12.0f);
     ASSERT_EQ(walk.events.size(), 1u);
     EXPECT_FLOAT_EQ(walk.events[0].time, 2.0f / 12.0f);
+    EXPECT_EQ(walk.events[0].data, "left");
 }
 
 TEST(SpriteAnimationTests, SkipsMissingFramesAndEmptyClips) {

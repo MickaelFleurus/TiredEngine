@@ -182,12 +182,15 @@ TEST(TransformAnimationTests, ParsesClipFile) {
             {"time": 0, "value": [1, 2, 3]}]},
         "rotation": [{"time": 0, "value": 45}],
         "scale": [{"time": 0, "value": [2, 2]}],
-        "events": [{"time": 0.8, "name": "late"}, {"time": 0.2, "name": "early"}]
+        "events": [{"time": 0.8, "name": "late", "data": {"sound": "boing"}},
+                   {"time": 0.2, "name": "early"}]
     })"));
 
     ASSERT_EQ(clip.events.size(), 2u);
     EXPECT_EQ(clip.events[0].name, CStringId{"early"});
     EXPECT_FLOAT_EQ(clip.events[1].time, 0.8f);
+    EXPECT_TRUE(clip.events[0].data.is_null());
+    EXPECT_EQ(clip.events[1].data.value("sound", ""), "boing");
     EXPECT_EQ(clip.tracks.position.curve, ECurve::Smooth);
     ASSERT_EQ(clip.tracks.position.keys.size(), 2u);
     EXPECT_EQ(clip.tracks.position.keys[0].value, glm::vec3(1, 2, 3));
@@ -204,7 +207,8 @@ TEST(TransformAnimationTests, ClipSurvivesSerializeRoundTrip) {
     clip.tracks.position = TwoKeys(EEase::Out);
     clip.tracks.position.curve = ECurve::Smooth;
     clip.tracks.rotation = Track({{0.5f, 30.0f, EEase::Step}});
-    clip.events = {{0.5f, CStringId{"ping"}}};
+    clip.events = {{0.5f, CStringId{"ping"}, 7},
+                   {0.6f, CStringId{"pong"}, nullptr}};
 
     const auto parsed =
         Core::ParseTransformClip(Core::SerializeTransformClip(clip));
@@ -216,8 +220,10 @@ TEST(TransformAnimationTests, ClipSurvivesSerializeRoundTrip) {
     ASSERT_EQ(parsed.tracks.rotation.keys.size(), 1u);
     EXPECT_EQ(parsed.tracks.rotation.keys[0].ease, EEase::Step);
     EXPECT_TRUE(parsed.tracks.scale.keys.empty());
-    ASSERT_EQ(parsed.events.size(), 1u);
+    ASSERT_EQ(parsed.events.size(), 2u);
     EXPECT_EQ(parsed.events[0].name, CStringId{"ping"});
+    EXPECT_EQ(parsed.events[0].data, 7);
+    EXPECT_TRUE(parsed.events[1].data.is_null());
 }
 #endif
 

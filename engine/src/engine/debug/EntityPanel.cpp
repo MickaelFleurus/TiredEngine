@@ -247,7 +247,11 @@ void CEntityPanel::RecordEvents() {
         if (event.entity != *mSelected) {
             continue;
         }
-        mEventLog.push_front({ImGui::GetTime(), event.name.GetName()});
+        std::string text = event.name.GetName();
+        if (!event.data.is_null()) {
+            text += " " + event.data.dump();
+        }
+        mEventLog.push_front({ImGui::GetTime(), std::move(text)});
         if (mEventLog.size() > 8) {
             mEventLog.pop_back();
         }
@@ -266,7 +270,7 @@ void CEntityPanel::DrawEventLog(Core::SEntity entity) {
     }
     const double now = ImGui::GetTime();
     for (const auto& [time, name] : mEventLog) {
-        ImGui::Text("%-12s %.1fs ago", name.c_str(), now - time);
+        ImGui::Text("%.1fs ago  %s", now - time, name.c_str());
     }
 }
 
