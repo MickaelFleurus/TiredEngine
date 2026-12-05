@@ -1,5 +1,6 @@
 #include "engine/core/TransformAnimatorSystem.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include "engine/component/ComponentManager2.h"
@@ -7,9 +8,14 @@
 
 namespace Core {
 
+const STransformClip* ResolveClip(const Component::STransformAnimator& animator,
+                                  const CTransformClipLibrary& clips) {
+    return animator.clip.IsEmpty() ? &animator.inlineClip
+                                   : clips.Find(animator.clip);
+}
+
 void AdvanceTransformAnimator(Component::STransformAnimator& animator,
-                              float deltaTime) {
-    const float duration = GetDuration(animator.tracks);
+                              float duration, float deltaTime) {
     if (!animator.playing || duration <= 0.0f) {
         return;
     }
@@ -31,6 +37,7 @@ void AdvanceTransformAnimator(Component::STransformAnimator& animator,
 }
 
 void UpdateTransformAnimations(Component::CManager& components,
+                               const CTransformClipLibrary& clips,
                                float deltaTime) {
     auto& animators = components.GetPool<Component::STransformAnimator>();
     auto& locals = components.GetPool<Component::SLocalTransform>();
@@ -44,11 +51,16 @@ void UpdateTransformAnimations(Component::CManager& components,
             if (!animator.rest) {
                 animator.rest = locals.Get(entity);
             }
-            AdvanceTransformAnimator(animator, deltaTime);
-            const float time = GetSampleTime(animator.playback, animator.time,
-                                             GetDuration(animator.tracks));
-            result = ApplyTracks(animator.tracks, *animator.rest,
-                                 animator.relative, time);
+            const STransformClip* clip = ResolveClip(animator, clips);
+            if (!clip) {
+                result = *animator.rest;
+                return;
+            }
+            const float duration = GetDuration(clip->tracks);
+            AdvanceTransformAnimator(animator, duration, deltaTime);
+            const float time =
+                GetSampleTime(animator.playback, animator.time, duration);
+            result = ApplyClip(*clip, *animator.rest, time);
         });
         locals.Update(
             entity, [&](Component::SLocalTransform& local) { local = result; });

@@ -14,7 +14,8 @@ class CManager;
 
 namespace Core {
 class CEntityManager;
-}
+class CTransformClipLibrary;
+} // namespace Core
 
 namespace Font {
 class CFontHandler;
@@ -30,6 +31,7 @@ public:
     CEntityPanel(Core::CEntityManager& entities,
                  Component::CManager& components,
                  const Renderer::CSpriteManager& sprites,
+                 const Core::CTransformClipLibrary& transformClips,
                  Font::CFontHandler& fonts);
 
     const char* GetName() const override {
@@ -63,6 +65,7 @@ private:
     Core::CEntityManager& mEntities;
     Component::CManager& mComponents;
     const Renderer::CSpriteManager& mSprites;
+    const Core::CTransformClipLibrary& mTransformClips;
     Font::CFontHandler& mFonts;
     std::optional<Core::SEntity> mSelected;
     std::string mFilter;

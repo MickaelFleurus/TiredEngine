@@ -17,6 +17,7 @@
 #include "engine/component/UiComponents.h"
 #include "engine/core/EntityManager.h"
 #include "engine/core/SpriteAnimation.h"
+#include "engine/core/TransformAnimatorSystem.h"
 #include "engine/core/TransformSystem.h"
 #include "engine/font/FontHandler.h"
 #include "engine/renderer/SpriteManager.h"
@@ -90,14 +91,19 @@ bool PickEase(Core::EEase& ease) {
 }
 
 template <typename T, typename EditValue>
-bool EditTrack(const char* label, std::vector<Core::SKey<T>>& keys, float time,
+bool EditTrack(const char* label, Core::STrack<T>& track, float time,
                const T& emptyValue, EditValue editValue) {
+    auto& keys = track.keys;
     const std::string header =
         std::format("{} ({} keys)###{}", label, keys.size(), label);
     if (!ImGui::TreeNode(header.c_str())) {
         return false;
     }
-    bool changed = false;
+    bool smooth = track.curve == Core::ECurve::Smooth;
+    bool changed = ImGui::Checkbox("Smooth curve", &smooth);
+    ImGui::SetItemTooltip("Curve through the keys instead of straight lines "
+                          "between them");
+    track.curve = smooth ? Core::ECurve::Smooth : Core::ECurve::Linear;
     std::optional<std::size_t> removed;
     for (std::size_t i = 0; i < keys.size(); ++i) {
         auto& key = keys[i];
@@ -127,7 +133,7 @@ bool EditTrack(const char* label, std::vector<Core::SKey<T>>& keys, float time,
         std::ranges::none_of(keys, [time](const auto& key) {
             return std::abs(key.time - time) < 1e-3f;
         })) {
-        const T value = Core::Sample(keys, time).value_or(emptyValue);
+        const T value = Core::Sample(track, time).value_or(emptyValue);
         keys.push_back({time, value, Core::EEase::Linear});
         changed = true;
     }
@@ -138,8 +144,64 @@ bool EditTrack(const char* label, std::vector<Core::SKey<T>>& keys, float time,
     return changed;
 }
 
-bool EditTransformAnimator(Component::STransformAnimator& animator) {
+bool EditClip(Core::STransformClip& clip, float time,
+              const Component::SLocalTransform& rest) {
+    bool changed = ImGui::Checkbox("Relative to rest pose", &clip.relative);
+    ImGui::SetItemTooltip("Keys are offsets from the rest pose instead of "
+                          "absolute values");
+    const bool relative = clip.relative;
+    auto& tracks = clip.tracks;
+    changed |= EditTrack<glm::vec3>(
+        "Position", tracks.position, time,
+        relative ? glm::vec3{0.0f} : rest.position, [](glm::vec3& value) {
+            return ImGui::DragFloat3("##value", &value.x, 1.0f);
+        });
+    changed |= EditTrack<float>(
+        "Rotation", tracks.rotation, time,
+        relative ? 0.0f : glm::degrees(glm::roll(rest.rotation)),
+        [](float& value) {
+            return ImGui::DragFloat("##value", &value, 0.5f, 0.0f, 0.0f,
+                                    "%.1f deg");
+        });
+    changed |= EditTrack<glm::vec3>(
+        "Scale", tracks.scale, time, relative ? glm::vec3{1.0f} : rest.scale,
+        [](glm::vec3& value) {
+            return ImGui::DragFloat3("##value", &value.x, 0.01f);
+        });
+    return changed;
+}
+
+bool PickClip(Component::STransformAnimator& animator,
+              const std::vector<std::string>& clipNames) {
+    constexpr const char* kInline = "(inline)";
+    const std::string current =
+        animator.clip.IsEmpty() ? kInline : animator.clip.GetName();
     bool changed = false;
+    if (ImGui::BeginCombo("Clip", current.c_str())) {
+        if (ImGui::Selectable(kInline, animator.clip.IsEmpty())) {
+            animator.clip = CStringId{};
+            changed = true;
+        }
+        for (const auto& name : clipNames) {
+            if (ImGui::Selectable(name.c_str(), name == current)) {
+                animator.clip = CStringId{name};
+                changed = true;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::SetItemTooltip("Shared clips are loaded from assets/motions");
+    if (changed) {
+        animator.time = 0.0f;
+        animator.finished = false;
+    }
+    return changed;
+}
+
+bool EditTransformAnimator(Component::STransformAnimator& animator,
+                           const Core::CTransformClipLibrary& clips,
+                           const std::vector<std::string>& clipNames) {
+    bool changed = PickClip(animator, clipNames);
     if (ImGui::BeginCombo("Playback",
                           Core::PlaybackName(animator.playback).data())) {
         for (const auto option : {Core::EPlayback::Once, Core::EPlayback::Loop,
@@ -154,10 +216,13 @@ bool EditTransformAnimator(Component::STransformAnimator& animator) {
         }
         ImGui::EndCombo();
     }
-    changed |= ImGui::Checkbox("Relative to rest pose", &animator.relative);
-    ImGui::SetItemTooltip("Keys are offsets from the rest pose instead of "
-                          "absolute values");
     changed |= ImGui::DragFloat("Speed", &animator.speed, 0.01f, -10.0f, 10.0f);
+
+    const Core::STransformClip* clip = Core::ResolveClip(animator, clips);
+    if (!clip) {
+        ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.3f, 1.0f), "Unknown clip");
+        return changed;
+    }
 
     if (ImGui::Button(animator.playing ? "Pause" : "Play")) {
         if (!animator.playing && animator.finished) {
@@ -175,7 +240,7 @@ bool EditTransformAnimator(Component::STransformAnimator& animator) {
         changed = true;
     }
 
-    const float duration = Core::GetDuration(animator.tracks);
+    const float duration = Core::GetDuration(clip->tracks);
     float time =
         Core::GetSampleTime(animator.playback, animator.time, duration);
     if (ImGui::SliderFloat("Time", &time, 0.0f, std::max(duration, 0.01f),
@@ -187,24 +252,23 @@ bool EditTransformAnimator(Component::STransformAnimator& animator) {
     }
 
     const auto& rest = animator.rest.value_or(Component::SLocalTransform{});
-    const bool relative = animator.relative;
-    changed |= EditTrack<glm::vec3>(
-        "Position", animator.tracks.position, time,
-        relative ? glm::vec3{0.0f} : rest.position, [](glm::vec3& value) {
-            return ImGui::DragFloat3("##value", &value.x, 1.0f);
-        });
-    changed |= EditTrack<float>(
-        "Rotation", animator.tracks.rotation, time,
-        relative ? 0.0f : glm::degrees(glm::roll(rest.rotation)),
-        [](float& value) {
-            return ImGui::DragFloat("##value", &value, 0.5f, 0.0f, 0.0f,
-                                    "%.1f deg");
-        });
-    changed |= EditTrack<glm::vec3>(
-        "Scale", animator.tracks.scale, time,
-        relative ? glm::vec3{1.0f} : rest.scale, [](glm::vec3& value) {
-            return ImGui::DragFloat3("##value", &value.x, 0.01f);
-        });
+    if (animator.clip.IsEmpty()) {
+        changed |= EditClip(animator.inlineClip, time, rest);
+        return changed;
+    }
+    ImGui::TextDisabled("Shared clip, edit assets/motions/%s.json",
+                        animator.clip.GetName().c_str());
+    if (ImGui::SmallButton("Copy to inline")) {
+        animator.inlineClip = *clip;
+        animator.clip = CStringId{};
+        changed = true;
+    }
+    ImGui::SetItemTooltip("Make an editable copy of this clip for this "
+                          "entity only");
+    auto preview = *clip;
+    ImGui::BeginDisabled();
+    EditClip(preview, time, rest);
+    ImGui::EndDisabled();
     return changed;
 }
 
@@ -327,10 +391,12 @@ namespace Debug {
 CEntityPanel::CEntityPanel(Core::CEntityManager& entities,
                            Component::CManager& components,
                            const Renderer::CSpriteManager& sprites,
+                           const Core::CTransformClipLibrary& transformClips,
                            Font::CFontHandler& fonts)
     : mEntities(entities)
     , mComponents(components)
     , mSprites(sprites)
+    , mTransformClips(transformClips)
     , mFonts(fonts) {
 }
 
@@ -507,9 +573,13 @@ void CEntityPanel::DrawInspector(Core::SEntity entity) {
     const auto rest = transformAnimators.Has(entity)
                           ? transformAnimators.Get(entity).rest
                           : std::nullopt;
-    if (EditComponent<Component::STransformAnimator>(mComponents, entity,
-                                                     "Transform animator", true,
-                                                     EditTransformAnimator) &&
+    const auto clipNames = mTransformClips.GetNames();
+    if (EditComponent<Component::STransformAnimator>(
+            mComponents, entity, "Transform animator", true,
+            [&](Component::STransformAnimator& animator) {
+                return EditTransformAnimator(animator, mTransformClips,
+                                             clipNames);
+            }) &&
         rest) {
         mComponents.GetPool<Component::SLocalTransform>().Update(
             entity,

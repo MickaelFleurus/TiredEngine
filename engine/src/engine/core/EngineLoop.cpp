@@ -41,11 +41,14 @@ CEngineLoop::CEngineLoop(System::CSystem& system, Vulkan::SContext& context,
                   mCameraManager.GetCameraUI())
     , mInputs()
     , mLastFrameTime(std::chrono::high_resolution_clock::now()) {
+    mTransformClips.LoadFolder(
+        system.GetFileHandler().GetAssetsFolder("motions"));
 #ifdef EDITOR_MODE
     mDebugUi = std::make_unique<Debug::CDebugUi>(context, swapchain);
     mDebugUi->AddPanel<Debug::CStatsPanel>(mEntityManager, mComponentManager);
     mDebugUi->AddPanel<Debug::CEntityPanel>(
-        mEntityManager, mComponentManager, mSpriteManager, mFontHandler);
+        mEntityManager, mComponentManager, mSpriteManager, mTransformClips,
+        mFontHandler);
 #endif
 }
 
@@ -86,7 +89,8 @@ bool CEngineLoop::Run() {
         }
         UpdateSpriteAnimations(mComponentManager, mSpriteManager.GetAnimations(),
                                deltaTime);
-        UpdateTransformAnimations(mComponentManager, deltaTime);
+        UpdateTransformAnimations(mComponentManager, mTransformClips,
+                                  deltaTime);
         UpdateWorldTransforms(mEntityManager, mComponentManager);
         mUiRenderer.Prepare();
         mUiRenderer.Update();
