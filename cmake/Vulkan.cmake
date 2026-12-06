@@ -1,7 +1,44 @@
+function(setup_moltenvk_ios)
+    set(TIRED_VULKAN_SDK "$ENV{VULKAN_SDK}" CACHE PATH
+        "The macOS folder of the Vulkan SDK, as in VULKAN_SDK")
+    set(TIRED_MOLTENVK_XCFRAMEWORK
+        "${TIRED_VULKAN_SDK}/../iOS/lib/MoltenVK.xcframework" CACHE PATH
+        "MoltenVK.xcframework from the Vulkan SDK's iOS folder")
+    if(NOT EXISTS "${TIRED_MOLTENVK_XCFRAMEWORK}")
+        message(FATAL_ERROR "MoltenVK.xcframework not found at "
+            "${TIRED_MOLTENVK_XCFRAMEWORK}. Set VULKAN_SDK or "
+            "TIRED_MOLTENVK_XCFRAMEWORK.")
+    endif()
+    find_path(TIRED_VULKAN_INCLUDE_DIR vulkan/vulkan.h
+        PATHS "${TIRED_VULKAN_SDK}/include"
+              "${TIRED_VULKAN_SDK}/../iOS/include"
+        NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH)
+    if(NOT TIRED_VULKAN_INCLUDE_DIR)
+        message(FATAL_ERROR "Vulkan headers not found in ${TIRED_VULKAN_SDK}")
+    endif()
+
+    add_library(Vulkan::Vulkan INTERFACE IMPORTED GLOBAL)
+    target_include_directories(Vulkan::Vulkan INTERFACE
+        "${TIRED_VULKAN_INCLUDE_DIR}")
+    target_link_libraries(Vulkan::Vulkan INTERFACE
+        "${TIRED_MOLTENVK_XCFRAMEWORK}"
+        "-framework Metal"
+        "-framework Foundation"
+        "-framework QuartzCore"
+        "-framework IOSurface"
+        "-framework UIKit"
+    )
+    message(STATUS "MoltenVK will be linked from ${TIRED_MOLTENVK_XCFRAMEWORK}")
+endfunction()
+
 function(setup_vulkan)
     # Find Vulkan package
     if(ANDROID)
         find_package(Vulkan REQUIRED)
+        return()
+    endif()
+    if(IOS)
+        setup_moltenvk_ios()
         return()
     endif()
     find_package(Vulkan REQUIRED COMPONENTS glslc)

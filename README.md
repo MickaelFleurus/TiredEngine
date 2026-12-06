@@ -40,6 +40,33 @@ On launch the engine copies the files listed in the manifest to the app's intern
 
 ### Not done yet
 
-- Going to the background destroys the window surface; the Vulkan surface and swapchain are not recreated on return yet.
+- The game stops updating and rendering in the background, but Android destroys the window surface there, and the Vulkan surface and swapchain are not recreated on return yet.
 - Input is keyboard only. Touches arrive as mouse events, but the game does not use them.
 - The editor and debug UI are off on Android.
+
+## iOS
+
+iOS uses the same Vulkan code through MoltenVK, linked statically from the Vulkan SDK's `iOS/lib/MoltenVK.xcframework`. SDL is linked statically, and the assets are copied into the app bundle, where the engine reads them like on desktop.
+
+### Requirements
+
+- A Mac with Xcode, CMake 3.28 or newer and the Vulkan SDK, with `VULKAN_SDK` pointing to its `macOS` folder (the SDK's `setup-env.sh` sets it).
+- An Apple developer team ID for signing. A free personal team works for your own devices; Xcode shows the ID under Settings, Accounts.
+- An iPhone or iPad with iOS 16 or newer.
+
+### Building
+
+```sh
+ios/build.sh YOURTEAMID
+open build-ios/Game_Angine.xcodeproj
+```
+
+The script builds the assets on the Mac with `-DTIRED_ASSETS_ONLY=ON` into `build-ios-assets/assets`, then generates the Xcode project in `build-ios`. In Xcode, pick the `BreakoutExclamationMark` scheme and your device, then Run. Running `ios/build.sh` again after changing assets is enough; Xcode copies them into the app on the next build.
+
+If MoltenVK is somewhere else, pass `-DTIRED_MOLTENVK_XCFRAMEWORK=/path/to/MoltenVK.xcframework` when generating.
+
+### Not done yet
+
+- The game renders at one pixel per point, so it looks soft on Retina screens.
+- Input is keyboard only, as on Android.
+- The editor and debug UI are off.

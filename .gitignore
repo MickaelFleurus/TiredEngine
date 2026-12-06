@@ -1,5 +1,7 @@
 # Ignore build artifacts and external dependencies
 /build/
+/build-ios/
+/build-ios-assets/
 /external/
 
 # Compiled object files, libraries, executables

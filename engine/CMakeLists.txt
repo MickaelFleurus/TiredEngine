@@ -40,6 +40,6 @@ endif()
 
 target_include_directories(Angine_LIB PUBLIC ${CMAKE_SOURCE_DIR}/engine/include)
 
-if(NOT ANDROID)
+if(NOT TIRED_MOBILE)
     add_subdirectory(tests)
 endif()

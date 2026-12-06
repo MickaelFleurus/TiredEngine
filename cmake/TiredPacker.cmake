@@ -14,7 +14,7 @@ set(TIREDPACKER_ATLAS_OUTPUT_DIR
     "${CMAKE_BINARY_DIR}/assets/sprites/"
 )
 
-if(ANDROID)
+if(TIRED_MOBILE)
     add_library(TiredPackerReadingLib STATIC
         "${TIREDPACKER_SOURCE_DIR}/src/AtlasReader.cpp")
     target_include_directories(TiredPackerReadingLib PUBLIC

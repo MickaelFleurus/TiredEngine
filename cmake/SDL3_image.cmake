@@ -1,6 +1,10 @@
 function(setup_sdl3_image)    
 
-    set(BUILD_SHARED_LIBS ON CACHE BOOL "Build dynamic" FORCE)
+    if(IOS)
+        set(BUILD_SHARED_LIBS OFF CACHE BOOL "Build static" FORCE)
+    else()
+        set(BUILD_SHARED_LIBS ON CACHE BOOL "Build dynamic" FORCE)
+    endif()
     # Disable all optional formats that might cause issues
     set(SDLIMAGE_AVIF OFF CACHE BOOL "" FORCE)
     set(SDLIMAGE_JXL OFF CACHE BOOL "" FORCE)
