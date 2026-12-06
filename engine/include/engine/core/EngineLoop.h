@@ -85,6 +85,7 @@ protected:
     std::unique_ptr<Scene::CAbstractScene> mCurrentScene;
     std::unique_ptr<Scene::CAbstractScene> mPendingScene;
     std::chrono::time_point<std::chrono::high_resolution_clock> mLastFrameTime;
+    bool mInBackground{false};
 #ifdef EDITOR_MODE
     std::unique_ptr<Debug::CDebugUi> mDebugUi;
 #endif

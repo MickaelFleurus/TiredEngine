@@ -65,14 +65,23 @@ Scene::CAbstractScene* CEngineLoop::GetCurrentScene() const {
 
 bool CEngineLoop::Run() {
     mSpriteManager.Load();
-#ifdef EDITOR_MODE
     const auto onEvent = [this](const SDL_Event& e) {
+        if (e.type == SDL_EVENT_WILL_ENTER_BACKGROUND) {
+            vkDeviceWaitIdle(mContext.device);
+            mInBackground = true;
+        } else if (e.type == SDL_EVENT_DID_ENTER_FOREGROUND) {
+            mInBackground = false;
+            mLastFrameTime = std::chrono::high_resolution_clock::now();
+        }
+#ifdef EDITOR_MODE
         mDebugUi->HandleEvent(e);
-    };
-#else
-    const std::function<void(const SDL_Event&)> onEvent;
 #endif
+    };
     while (mInputs.Poll(onEvent)) {
+        if (mInBackground) {
+            SDL_Delay(100);
+            continue;
+        }
         auto currentTime = std::chrono::high_resolution_clock::now();
         const float deltaTime =
             std::chrono::duration<float>(currentTime - mLastFrameTime).count();

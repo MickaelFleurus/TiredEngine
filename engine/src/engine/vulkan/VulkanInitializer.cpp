@@ -118,10 +118,23 @@ VkInstance CreateVulkanInstance(std::string appName) {
 #else
     createInfo.enabledLayerCount = 0;
 #endif
-#ifdef __APPLE__
-    extensionsVec.push_back(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
-    createInfo.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
-#endif
+    uint32_t instanceExtensionCount = 0;
+    vkEnumerateInstanceExtensionProperties(nullptr, &instanceExtensionCount,
+                                           nullptr);
+    std::vector<VkExtensionProperties> instanceExtensions(
+        instanceExtensionCount);
+    vkEnumerateInstanceExtensionProperties(nullptr, &instanceExtensionCount,
+                                           instanceExtensions.data());
+    for (const auto& extension : instanceExtensions) {
+        if (strcmp(extension.extensionName,
+                   VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME) == 0) {
+            extensionsVec.push_back(
+                VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
+            createInfo.flags |=
+                VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
+            break;
+        }
+    }
     // extensionsVec.push_back(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME);
 
     createInfo.enabledExtensionCount =
@@ -351,21 +364,13 @@ CreateLogicalDevice(uint32_t graphicsFamily, uint32_t presentFamily,
     std::vector<const char*> deviceExtensions = {
         VK_KHR_SWAPCHAIN_EXTENSION_NAME};
 
-#ifdef __APPLE__
-    // Check if portability subset is available (required on MoltenVK)
-    bool hasPortabilitySubset = false;
     for (const auto& ext : availableExtensions) {
         if (strcmp(ext.extensionName, "VK_KHR_portability_subset") == 0) {
-            hasPortabilitySubset = true;
+            deviceExtensions.push_back("VK_KHR_portability_subset");
+            LOG_INFO("Enabling VK_KHR_portability_subset extension");
             break;
         }
     }
-
-    if (hasPortabilitySubset) {
-        deviceExtensions.push_back("VK_KHR_portability_subset");
-        LOG_INFO("Enabling VK_KHR_portability_subset extension");
-    }
-#endif
     VkPhysicalDeviceDescriptorIndexingFeatures indexingFeatures{};
     indexingFeatures.sType =
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DESCRIPTOR_INDEXING_FEATURES;
